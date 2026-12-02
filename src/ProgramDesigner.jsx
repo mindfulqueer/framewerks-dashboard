@@ -272,8 +272,8 @@ function ExerciseRow({ ex, label, blockType, onUpdate, onRemove, onToggleGroup, 
         {/* Exercise name + cue button */}
         <td style={{ padding: "4px 5px", minWidth: 170 }}>
           <div style={{ display: "flex", gap: 4 }}>
-            <input value={ex.name} onChange={e => onUpdate("name", e.target.value)} placeholder="Exercise name"
-              style={{ ...S.input, flex: 1, padding: "5px 8px" }} />
+            <ExerciseInput value={ex.name} onChange={v => onUpdate("name", v)} placeholder="Exercise name"
+              allExercises={allExercises} style={{ flex: 1, padding: "5px 8px" }} />
             {ex.name.trim() && (
               <button onClick={() => setShowCues(!showCues)} title="Show coaching cues"
                 style={{ background: showCues ? C.accentBlue + "22" : "transparent", border: `1px solid ${showCues ? C.accentBlue : C.border}`, borderRadius: 6, padding: "4px 7px", cursor: "pointer", fontSize: 12, color: showCues ? C.accentBlue : C.textDim, flexShrink: 0 }}>
@@ -326,7 +326,7 @@ function ExerciseRow({ ex, label, blockType, onUpdate, onRemove, onToggleGroup, 
 }
 
 // ─── Training Block ───────────────────────────────────────────────────────────
-function TrainingBlock({ block, blockIdx, onUpdate, onRemove }) {
+function TrainingBlock({ block, blockIdx, onUpdate, onRemove, allExercises }) {
   const [quickText, setQuickText] = useState("");
   const [dragSrc, setDragSrc]     = useState(null);
   const [dragOver, setDragOver]   = useState(null);
@@ -461,7 +461,7 @@ function TrainingBlock({ block, blockIdx, onUpdate, onRemove }) {
 }
 
 // ─── Day Editor ───────────────────────────────────────────────────────────────
-function DayEditor({ day, dayIdx, onUpdate, onRemove }) {
+function DayEditor({ day, dayIdx, onUpdate, onRemove, allExercises }) {
   const updW  = (id,f,v) => onUpdate("warmup", day.warmup.map(e => e.id===id?{...e,[f]:v}:e));
   const rmW   = (id) => onUpdate("warmup", day.warmup.filter(e=>e.id!==id));
   const addW  = () => onUpdate("warmup", [...day.warmup, mkSEx()]);
@@ -592,6 +592,7 @@ function DayEditor({ day, dayIdx, onUpdate, onRemove }) {
           <TrainingBlock key={block.id} block={block} blockIdx={bIdx}
             onUpdate={(f,v)=>updB(block.id,f,v)}
             onRemove={()=>rmB(block.id)}
+            allExercises={allExercises}
           />
         ))}
         <button onClick={addB} style={{...S.btn("ghost"),width:"100%",fontSize:14,padding:"11px",borderStyle:"dashed"}}>
@@ -635,7 +636,83 @@ function DayEditor({ day, dayIdx, onUpdate, onRemove }) {
 }
 
 // ─── Main export ──────────────────────────────────────────────────────────────
+// ─── Exercise autocomplete hook ───────────────────────────────────────────────
+function useExerciseNames() {
+  const [names, setNames] = useState([]);
+  useEffect(() => {
+    // Collect exercise names from workout logs and programs
+    const fetchNames = async () => {
+      const nameSet = new Set();
+      try {
+        const logSnap = await getDocs(collection(db, "workoutLogs"));
+        logSnap.forEach(d => {
+          (d.data().exercises || []).forEach(ex => {
+            if (ex.name && ex.name.trim()) nameSet.add(ex.name.trim());
+          });
+        });
+        const progSnap = await getDocs(collection(db, "programs"));
+        progSnap.forEach(d => {
+          (d.data().days || []).forEach(day => {
+            (day.blocks || []).forEach(block => {
+              (block.exercises || []).forEach(ex => {
+                if (ex.name && ex.name.trim()) nameSet.add(ex.name.trim());
+              });
+            });
+            (day.warmup || []).forEach(w => {
+              if (w.name && w.name.trim()) nameSet.add(w.name.trim());
+            });
+          });
+        });
+      } catch (e) { console.error("Failed to load exercise names:", e); }
+      setNames([...nameSet].sort());
+    };
+    fetchNames();
+  }, []);
+  return names;
+}
+
+function ExerciseInput({ value, onChange, placeholder, style: inputStyle, allExercises }) {
+  const [focused, setFocused] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (focused && value && value.length >= 2) {
+      const lower = value.toLowerCase();
+      const matches = allExercises.filter(n => n.toLowerCase().includes(lower)).slice(0, 6);
+      setSuggestions(matches.length > 0 && matches[0].toLowerCase() !== lower ? matches : []);
+    } else {
+      setSuggestions([]);
+    }
+  }, [value, focused, allExercises]);
+
+  return (
+    <div style={{ position: "relative", flex: inputStyle?.flex || 1 }} ref={ref}>
+      <input value={value || ""} onChange={e => onChange(e.target.value)}
+        onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 150)}
+        placeholder={placeholder}
+        style={{ ...S.input, ...inputStyle }} />
+      {suggestions.length > 0 && (
+        <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100,
+          background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, marginTop: 2,
+          boxShadow: "0 8px 24px rgba(0,0,0,0.5)", maxHeight: 180, overflowY: "auto" }}>
+          {suggestions.map((s, i) => (
+            <div key={i} onMouseDown={() => { onChange(s); setSuggestions([]); }}
+              style={{ padding: "8px 12px", fontSize: 12, fontFamily: F.body, color: C.text, cursor: "pointer",
+                borderBottom: i < suggestions.length - 1 ? `1px solid ${C.border}` : "none" }}
+              onMouseEnter={e => e.target.style.background = C.accent + "15"}
+              onMouseLeave={e => e.target.style.background = "transparent"}>
+              {s}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ProgramDesigner({ clients, onBack }) {
+  const allExercises = useExerciseNames();
   const [programName,   setProgramName]   = useState("");
   const [programWeeks,  setProgramWeeks]  = useState(8);
   const [assignedClient,setAssignedClient]= useState("");
@@ -736,6 +813,7 @@ export default function ProgramDesigner({ clients, onBack }) {
         <DayEditor key={day.id} day={day} dayIdx={dayIdx}
           onUpdate={(field,value)=>updateDay(day.id,field,value)}
           onRemove={()=>removeDay(day.id)}
+          allExercises={allExercises}
         />
       ))}
 

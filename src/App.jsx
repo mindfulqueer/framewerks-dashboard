@@ -2461,6 +2461,72 @@ function ImportTab({ clients }) {
     setImporting(false);
   };
 
+  // ---- Update helpers for editable preview ----
+  const updateUploadedDay = (fileIdx, path, value) => {
+    setUploadedFiles(prev => {
+      const updated = [...prev];
+      const file = { ...updated[fileIdx], dayData: JSON.parse(JSON.stringify(updated[fileIdx].dayData)) };
+      // path like "blocks.0.exercises.1.name" or "warmup.2.name"
+      const parts = path.split(".");
+      let obj = file.dayData;
+      for (let i = 0; i < parts.length - 1; i++) {
+        obj = obj[isNaN(parts[i]) ? parts[i] : parseInt(parts[i])];
+      }
+      obj[parts[parts.length - 1]] = value;
+      updated[fileIdx] = file;
+      return updated;
+    });
+  };
+
+  const updateParsedData = (path, value) => {
+    setParsedData(prev => {
+      const updated = JSON.parse(JSON.stringify(prev));
+      const parts = path.split(".");
+      let obj = updated;
+      for (let i = 0; i < parts.length - 1; i++) {
+        obj = obj[isNaN(parts[i]) ? parts[i] : parseInt(parts[i])];
+      }
+      obj[parts[parts.length - 1]] = value;
+      return updated;
+    });
+  };
+
+  const addExerciseToBlock = (fileIdx, blockIdx) => {
+    if (fileIdx !== null) {
+      setUploadedFiles(prev => {
+        const updated = [...prev];
+        const file = { ...updated[fileIdx], dayData: JSON.parse(JSON.stringify(updated[fileIdx].dayData)) };
+        file.dayData.blocks[blockIdx].exercises.push({ name: "", setsReps: "", tempo: "", rpe: "", rest: "" });
+        updated[fileIdx] = file;
+        return updated;
+      });
+    } else {
+      setParsedData(prev => {
+        const updated = JSON.parse(JSON.stringify(prev));
+        updated.blocks[blockIdx].exercises.push({ name: "", setsReps: "", tempo: "", rpe: "", rest: "" });
+        return updated;
+      });
+    }
+  };
+
+  const removeExerciseFromBlock = (fileIdx, blockIdx, exIdx) => {
+    if (fileIdx !== null) {
+      setUploadedFiles(prev => {
+        const updated = [...prev];
+        const file = { ...updated[fileIdx], dayData: JSON.parse(JSON.stringify(updated[fileIdx].dayData)) };
+        file.dayData.blocks[blockIdx].exercises.splice(exIdx, 1);
+        updated[fileIdx] = file;
+        return updated;
+      });
+    } else {
+      setParsedData(prev => {
+        const updated = JSON.parse(JSON.stringify(prev));
+        updated.blocks[blockIdx].exercises.splice(exIdx, 1);
+        return updated;
+      });
+    }
+  };
+
   // ---- Determine what we can preview ----
   const currentFile = uploadedFiles[activeDay];
   const hasCraftPreview = currentFile?.type === "craft" && currentFile?.dayData;
@@ -2487,12 +2553,20 @@ function ImportTab({ clients }) {
     transition: "all 0.2s",
   });
 
-  // ---- Render block preview ----
-  const renderBlockPreview = (dayData) => (
+  // ---- Render editable block preview ----
+  const renderBlockPreview = (dayData, fileIdx = null) => {
+    const updField = (path, val) => {
+      if (fileIdx !== null) updateUploadedDay(fileIdx, path, val);
+      else updateParsedData(path, val);
+    };
+    return (
     <div>
       {dayData.name && (
-        <div style={{ fontSize: 18, fontFamily: F.display, color: C.accent, marginBottom: 12, letterSpacing: "0.05em" }}>
-          {dayData.name.toUpperCase()}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          <input value={dayData.name} onChange={e => updField("name", e.target.value)}
+            style={{ fontSize: 16, fontFamily: F.display, color: C.accent, background: "transparent", border: `1px solid transparent`, borderRadius: 6, padding: "4px 8px", letterSpacing: "0.05em", outline: "none", width: "100%" }}
+            onFocus={e => e.target.style.borderColor = C.accent + "44"}
+            onBlur={e => e.target.style.borderColor = "transparent"} />
         </div>
       )}
 
@@ -2501,9 +2575,12 @@ function ImportTab({ clients }) {
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 12, fontFamily: F.display, color: C.accentGreen, letterSpacing: "0.1em", marginBottom: 6 }}>WARM-UP</div>
           {dayData.warmup.map((w, i) => (
-            <div key={i} style={{ padding: "4px 10px", fontSize: 13, fontFamily: F.body, color: w.isNote ? C.textDim : C.text, fontStyle: w.isNote ? "italic" : "normal" }}>
-              {w.label && <span style={{ color: C.accentBlue, marginRight: 6 }}>{w.label}</span>}
-              {w.name}
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 0" }}>
+              {w.label && <span style={{ color: C.accentBlue, fontSize: 12, minWidth: 24 }}>{w.label}</span>}
+              <input value={w.name || ""} onChange={e => updField(`warmup.${i}.name`, e.target.value)}
+                style={{ flex: 1, fontSize: 12, fontFamily: F.body, color: w.isNote ? C.textDim : C.text, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "3px 6px", outline: "none", fontStyle: w.isNote ? "italic" : "normal" }}
+                onFocus={e => e.target.style.borderColor = C.border}
+                onBlur={e => e.target.style.borderColor = "transparent"} />
             </div>
           ))}
         </div>
@@ -2513,36 +2590,37 @@ function ImportTab({ clients }) {
       {(dayData.blocks || []).map((block, bi) => (
         <div key={bi} style={{ marginBottom: 16, padding: 12, background: C.surface, borderRadius: 8, border: `1px solid ${C.border}` }}>
           <div style={{ fontSize: 14, fontFamily: F.display, color: C.accentBlue, letterSpacing: "0.1em", marginBottom: 8 }}>
-            BLOCK {block.label} {block.subtitle && <span style={{ color: C.textMuted, fontSize: 12 }}> - {block.subtitle}</span>}
+            BLOCK {block.label}
           </div>
-          {block.meta && (
-            <div style={{ fontSize: 11, fontFamily: F.body, color: C.textDim, marginBottom: 8, display: "flex", gap: 12 }}>
-              {block.meta.intent && <span>Intent: {block.meta.intent}</span>}
-              {block.meta.intensity && <span>Intensity: {block.meta.intensity}</span>}
-              {block.meta.rpe && <span>RPE: {block.meta.rpe}</span>}
-              {block.meta.rest && <span>Rest: {block.meta.rest}</span>}
-            </div>
-          )}
           {(block.exercises || []).map((ex, ei) => (
-            <div key={ei} style={{ ...S.card, marginBottom: 6, padding: "8px 12px", borderLeft: `2px solid ${C.accent}` }}>
-              <div style={{ fontSize: 15, fontFamily: F.display, fontWeight: 700 }}>
-                {block.label}{ei + 1} - {(ex.name || "").toUpperCase()}
+            <div key={ei} style={{ ...S.card, marginBottom: 6, padding: "8px 10px", borderLeft: `2px solid ${C.accent}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 12, fontFamily: F.display, color: C.accentBlue, minWidth: 24 }}>{block.label}{ei + 1}</span>
+                <input value={ex.name || ""} onChange={e => updField(`blocks.${bi}.exercises.${ei}.name`, e.target.value)}
+                  style={{ flex: 1, fontSize: 13, fontFamily: F.display, fontWeight: 700, color: C.text, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "3px 6px", outline: "none" }}
+                  onFocus={e => e.target.style.borderColor = C.accent + "44"}
+                  onBlur={e => e.target.style.borderColor = "transparent"} />
+                <button onClick={() => removeExerciseFromBlock(fileIdx, bi, ei)}
+                  style={{ background: "transparent", border: "none", color: C.accentRed, cursor: "pointer", fontSize: 14, padding: "2px 6px", opacity: 0.6 }}>{"\u00d7"}</button>
               </div>
-              <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, marginTop: 3, display: "flex", gap: 10, flexWrap: "wrap" }}>
-                {ex.setsReps && <span>{ex.setsReps}</span>}
-                {ex.tempo && <span style={{ color: C.accentBlue }}>Tempo: {ex.tempo}</span>}
-                {ex.rpe && <span style={{ color: C.accentOrange }}>RPE: {ex.rpe}</span>}
-                {ex.rest && <span style={{ color: C.textDim }}>Rest: {ex.rest}</span>}
+              <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                <input value={ex.setsReps || ""} onChange={e => updField(`blocks.${bi}.exercises.${ei}.setsReps`, e.target.value)}
+                  placeholder="Sets/Reps" style={{ width: 100, fontSize: 11, fontFamily: F.body, color: C.textMuted, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "2px 5px", outline: "none" }}
+                  onFocus={e => e.target.style.borderColor = C.border} onBlur={e => e.target.style.borderColor = "transparent"} />
+                <input value={ex.tempo || ""} onChange={e => updField(`blocks.${bi}.exercises.${ei}.tempo`, e.target.value)}
+                  placeholder="Tempo" style={{ width: 70, fontSize: 11, fontFamily: F.body, color: C.accentBlue, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "2px 5px", outline: "none" }}
+                  onFocus={e => e.target.style.borderColor = C.border} onBlur={e => e.target.style.borderColor = "transparent"} />
+                <input value={ex.rpe || ""} onChange={e => updField(`blocks.${bi}.exercises.${ei}.rpe`, e.target.value)}
+                  placeholder="RPE" style={{ width: 50, fontSize: 11, fontFamily: F.body, color: C.accentOrange, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "2px 5px", outline: "none" }}
+                  onFocus={e => e.target.style.borderColor = C.border} onBlur={e => e.target.style.borderColor = "transparent"} />
+                <input value={ex.rest || ""} onChange={e => updField(`blocks.${bi}.exercises.${ei}.rest`, e.target.value)}
+                  placeholder="Rest" style={{ width: 60, fontSize: 11, fontFamily: F.body, color: C.textDim, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "2px 5px", outline: "none" }}
+                  onFocus={e => e.target.style.borderColor = C.border} onBlur={e => e.target.style.borderColor = "transparent"} />
               </div>
-              {ex.weekNotes && Object.keys(ex.weekNotes).length > 0 && (
-                <div style={{ fontSize: 11, fontFamily: F.body, color: C.textDim, marginTop: 4 }}>
-                  {Object.entries(ex.weekNotes).map(([wk, val]) => (
-                    <span key={wk} style={{ marginRight: 10 }}>{wk}: {val}</span>
-                  ))}
-                </div>
-              )}
             </div>
           ))}
+          <button onClick={() => addExerciseToBlock(fileIdx, bi)}
+            style={{ ...S.btn("ghost"), fontSize: 11, padding: "4px 10px", marginTop: 4 }}>+ ADD EXERCISE</button>
         </div>
       ))}
 
@@ -2551,14 +2629,18 @@ function ImportTab({ clients }) {
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 12, fontFamily: F.display, color: C.accentGreen, letterSpacing: "0.1em", marginBottom: 6 }}>COOL-DOWN</div>
           {dayData.cooldown.map((c, i) => (
-            <div key={i} style={{ padding: "4px 10px", fontSize: 13, fontFamily: F.body, color: c.isHeader ? C.accentBlue : C.text, fontWeight: c.isHeader ? 700 : 400 }}>
-              {c.name}
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 0" }}>
+              <input value={c.name || ""} onChange={e => updField(`cooldown.${i}.name`, e.target.value)}
+                style={{ flex: 1, fontSize: 12, fontFamily: F.body, color: c.isHeader ? C.accentBlue : C.text, fontWeight: c.isHeader ? 700 : 400, background: "transparent", border: `1px solid transparent`, borderRadius: 4, padding: "3px 6px", outline: "none" }}
+                onFocus={e => e.target.style.borderColor = C.border}
+                onBlur={e => e.target.style.borderColor = "transparent"} />
             </div>
           ))}
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   return (
     <div>
@@ -2751,7 +2833,7 @@ function ImportTab({ clients }) {
           </div>
 
           {/* Craft format preview from PDF/text */}
-          {hasCraftPreview && renderBlockPreview(currentFile.dayData)}
+          {hasCraftPreview && renderBlockPreview(currentFile.dayData, activeDay)}
           {hasCraftPaste && renderBlockPreview(parsedData)}
 
           {/* Simple row preview */}

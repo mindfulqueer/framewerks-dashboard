@@ -122,7 +122,62 @@ function BarChart({ data, color=C.accent, height=80 }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // PROGRAM EDITOR — full inline edit of any published program
 // ═══════════════════════════════════════════════════════════════════════════════
+// ─── Exercise autocomplete ────────────────────────────────────────────────────
+function useExerciseNamesCF() {
+  const [names, setNames] = useState([]);
+  useEffect(() => {
+    const fetchNames = async () => {
+      const nameSet = new Set();
+      try {
+        const logSnap = await getDocs(collection(db, "workoutLogs"));
+        logSnap.forEach(d => { (d.data().exercises || []).forEach(ex => { if (ex.name?.trim()) nameSet.add(ex.name.trim()); }); });
+        const progSnap = await getDocs(collection(db, "programs"));
+        progSnap.forEach(d => { (d.data().days || []).forEach(day => {
+          (day.blocks || []).forEach(b => { (b.exercises || []).forEach(ex => { if (ex.name?.trim()) nameSet.add(ex.name.trim()); }); });
+          (day.warmup || []).forEach(w => { if (w.name?.trim()) nameSet.add(w.name.trim()); });
+        }); });
+      } catch (e) { console.error(e); }
+      setNames([...nameSet].sort());
+    };
+    fetchNames();
+  }, []);
+  return names;
+}
+
+function ExerciseInputCF({ value, onChange, placeholder, style: inputStyle, allExercises }) {
+  const [focused, setFocused] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
+  useEffect(() => {
+    if (focused && value && value.length >= 2) {
+      const lower = value.toLowerCase();
+      const matches = allExercises.filter(n => n.toLowerCase().includes(lower)).slice(0, 6);
+      setSuggestions(matches.length > 0 && matches[0].toLowerCase() !== lower ? matches : []);
+    } else { setSuggestions([]); }
+  }, [value, focused, allExercises]);
+  return (
+    <div style={{ position: "relative" }}>
+      <input value={value || ""} onChange={e => onChange(e.target.value)}
+        onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 150)}
+        placeholder={placeholder} style={{ ...S.input, ...inputStyle }} />
+      {suggestions.length > 0 && (
+        <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100,
+          background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, marginTop: 2,
+          boxShadow: "0 8px 24px rgba(0,0,0,0.5)", maxHeight: 180, overflowY: "auto" }}>
+          {suggestions.map((s, i) => (
+            <div key={i} onMouseDown={() => { onChange(s); setSuggestions([]); }}
+              style={{ padding: "8px 12px", fontSize: 12, fontFamily: F.body, color: C.text, cursor: "pointer",
+                borderBottom: i < suggestions.length - 1 ? `1px solid ${C.border}` : "none" }}
+              onMouseEnter={e => e.target.style.background = C.accent + "15"}
+              onMouseLeave={e => e.target.style.background = "transparent"}>{s}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProgramEditor({ program, clients, onBack, onSaved }) {
+  const allExercises = useExerciseNamesCF();
   const [prog, setProg] = useState(() => JSON.parse(JSON.stringify(program))); // deep clone
   const [saving, setSaving] = useState(false);
   const [saved,  setSaved]  = useState(false);
@@ -277,6 +332,7 @@ export function ProgramEditor({ program, clients, onBack, onSaved }) {
           onUpdateEx={(blkId,exId,f,v)=>updateEx(selectedDay.id,blkId,exId,f,v)}
           onAddEx={(blkId)=>addEx(selectedDay.id,blkId)}
           onRemoveEx={(blkId,exId)=>removeEx(selectedDay.id,blkId,exId)}
+          allExercises={allExercises}
         />
       )}
     </div>
@@ -284,7 +340,7 @@ export function ProgramEditor({ program, clients, onBack, onSaved }) {
 }
 
 // ─── Day editor inline ────────────────────────────────────────────────────────
-function DayEditorInline({ day, dayIdx, onUpdate, onRemove, onUpdateBlock, onAddBlock, onRemoveBlock, onUpdateEx, onAddEx, onRemoveEx }) {
+function DayEditorInline({ day, dayIdx, onUpdate, onRemove, onUpdateBlock, onAddBlock, onRemoveBlock, onUpdateEx, onAddEx, onRemoveEx, allExercises }) {
   const inp = (val, onChange, ph="", type="text", style={}) => (
     <input type={type} value={val||""} onChange={e=>onChange(e.target.value)} placeholder={ph}
       style={{...S.input,padding:"6px 10px",fontSize:12,...style}} />
@@ -435,8 +491,13 @@ function DayEditorInline({ day, dayIdx, onUpdate, onRemove, onUpdateBlock, onAdd
                           {f:"notes",ph:"Notes",w:120},
                         ].map(({f,ph,w})=>(
                           <td key={f} style={{padding:"3px 4px",minWidth:w}}>
-                            <input value={ex[f]||""} onChange={e=>onUpdateEx(block.id,ex.id,f,e.target.value)} placeholder={ph}
-                              style={{...S.input,padding:"5px 7px",fontSize:11}} />
+                            {f === "name" ? (
+                              <ExerciseInputCF value={ex[f]||""} onChange={v=>onUpdateEx(block.id,ex.id,f,v)} placeholder={ph}
+                                allExercises={allExercises} style={{padding:"5px 7px",fontSize:11}} />
+                            ) : (
+                              <input value={ex[f]||""} onChange={e=>onUpdateEx(block.id,ex.id,f,e.target.value)} placeholder={ph}
+                                style={{...S.input,padding:"5px 7px",fontSize:11}} />
+                            )}
                           </td>
                         ))}
                         <td style={{padding:"3px 4px"}}>
