@@ -249,7 +249,7 @@ export function ProgramEditor({ program, clients, onBack, onSaved }) {
                 <div style={{fontSize:10,fontFamily:F.body,color:C.textMuted,fontWeight:700,letterSpacing:"0.1em"}}>DAY {i+1}</div>
                 <div style={{fontSize:20,fontFamily:F.display,marginTop:2}}>{day.name}</div>
                 <div style={{fontSize:11,fontFamily:F.body,color:C.textMuted,marginTop:4}}>
-                  {(day.blocks||[]).reduce((s,b)=>s+(b.exercises?.length||0),0)} exercises · {day.blocks?.length||0} blocks
+                  {day.type === "cardio" ? `Cardio · ${day.cardio?.modality || "TBD"} · ${day.cardio?.time || ""}` : `${(day.blocks||[]).reduce((s,b)=>s+(b.exercises?.length||0),0)} exercises · ${day.blocks?.length||0} blocks`}
                 </div>
                 {day.warmup?.length>0&&<div style={{fontSize:10,fontFamily:F.body,color:C.accentOrange,marginTop:3}}>🔥 Warm up included</div>}
                 {day.cooldown?.breathing?.pattern&&<div style={{fontSize:10,fontFamily:F.body,color:C.accentBlue,marginTop:2}}>🧘 {day.cooldown.breathing.pattern}</div>}
@@ -292,14 +292,89 @@ function DayEditorInline({ day, dayIdx, onUpdate, onRemove, onUpdateBlock, onAdd
 
   return (
     <div>
-      {/* Day name + remove */}
+      {/* Day name + type toggle + remove */}
       <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
         <div style={{fontSize:28,fontFamily:F.display,color:C.accent,minWidth:36}}>D{dayIdx+1}</div>
         <input value={day.name} onChange={e=>onUpdate("name",e.target.value)}
-          style={{...S.input,flex:1,fontSize:16,fontFamily:F.display,letterSpacing:"0.05em"}} />
-        <button onClick={onRemove} style={{...S.btn("danger"),fontSize:12,padding:"6px 12px"}}>REMOVE DAY</button>
+          style={{...S.input,width:200,fontSize:16,fontFamily:F.display,letterSpacing:"0.05em"}} />
+        <div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:`1px solid ${C.border}`}}>
+          {["strength","cardio"].map(t => (
+            <button key={t} onClick={() => {
+              if (t === "cardio" && (day.type||"strength") !== "cardio") {
+                onUpdate("type", "cardio");
+                if (!day.cardio) onUpdate("cardio", { modality: "", mode: "", effort: "", targetHR: "", time: "", notes: "" });
+              } else if (t === "strength" && day.type === "cardio") {
+                onUpdate("type", "strength");
+                if (!day.blocks || day.blocks.length === 0) onUpdate("blocks", [{id:mkId(),name:"Block A",type:"straight",exercises:[]}]);
+              }
+            }} style={{
+              padding:"6px 14px", border:"none", cursor:"pointer", fontSize:11, fontFamily:F.display,
+              letterSpacing:"0.1em", transition:"all 0.15s",
+              background: (day.type || "strength") === t ? (t === "cardio" ? C.accentGreen : C.accent) : "transparent",
+              color: (day.type || "strength") === t ? "#000" : C.textMuted,
+            }}>{t.toUpperCase()}</button>
+          ))}
+        </div>
+        <button onClick={onRemove} style={{...S.btn("danger"),fontSize:12,padding:"6px 12px",marginLeft:"auto"}}>REMOVE DAY</button>
       </div>
 
+      {/* Cardio layout */}
+      {day.type === "cardio" ? (
+        <div style={{padding:16, background:C.card, borderRadius:10, border:`1px solid ${C.accentGreen}33`}}>
+          <div style={{fontSize:14,fontFamily:F.display,color:C.accentGreen,marginBottom:14,letterSpacing:"0.05em"}}>CARDIO SESSION</div>
+          <div style={{display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:12}}>
+            <div>
+              <label style={S.label}>MODALITY</label>
+              <input value={day.cardio?.modality || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), modality: e.target.value})}
+                placeholder="e.g. Running, Cycling, Rowing, Swimming"
+                style={{...S.input, padding:"8px 11px"}} />
+            </div>
+            <div>
+              <label style={S.label}>MODE</label>
+              <div style={{display:"flex", gap:6}}>
+                {["Steady State","Intervals"].map(m => (
+                  <button key={m} onClick={() => onUpdate("cardio", {...(day.cardio||{}), mode: m})}
+                    style={{
+                      flex:1, padding:"8px 10px", borderRadius:8, border:`1px solid ${C.border}`, cursor:"pointer",
+                      fontSize:12, fontFamily:F.body, transition:"all 0.15s",
+                      background: day.cardio?.mode === m ? C.accentGreen+"25" : "transparent",
+                      color: day.cardio?.mode === m ? C.accentGreen : C.textMuted,
+                      borderColor: day.cardio?.mode === m ? C.accentGreen+"66" : C.border,
+                    }}>{m}</button>
+                ))}
+                <input value={!["Steady State","Intervals"].includes(day.cardio?.mode||"") ? (day.cardio?.mode||"") : ""}
+                  onChange={e => onUpdate("cardio", {...(day.cardio||{}), mode: e.target.value})}
+                  placeholder="Custom..."
+                  style={{...S.input, flex:1, padding:"8px 10px", fontSize:12}} />
+              </div>
+            </div>
+          </div>
+          <div style={{display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12, marginBottom:12}}>
+            <div>
+              <label style={S.label}>EFFORT (RPE)</label>
+              <input value={day.cardio?.effort || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), effort: e.target.value})}
+                placeholder="e.g. RPE 6-7" style={{...S.input, padding:"8px 11px"}} />
+            </div>
+            <div>
+              <label style={S.label}>TARGET HEART RATE</label>
+              <input value={day.cardio?.targetHR || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), targetHR: e.target.value})}
+                placeholder="e.g. 65-75%" style={{...S.input, padding:"8px 11px"}} />
+            </div>
+            <div>
+              <label style={S.label}>TIME</label>
+              <input value={day.cardio?.time || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), time: e.target.value})}
+                placeholder="e.g. 30 min" style={{...S.input, padding:"8px 11px"}} />
+            </div>
+          </div>
+          <div>
+            <label style={S.label}>NOTES</label>
+            <textarea value={day.cardio?.notes || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), notes: e.target.value})}
+              placeholder="Specific instructions, intervals breakdown, terrain notes..."
+              rows={3} style={{...S.input, resize:"vertical"}} />
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Warm up */}
       <div style={{marginBottom:20}}>
         <div style={{fontSize:14,fontFamily:F.display,color:C.accentOrange,marginBottom:10,letterSpacing:"0.05em"}}>🔥 WARM UP</div>
@@ -415,6 +490,8 @@ function DayEditorInline({ day, dayIdx, onUpdate, onRemove, onUpdateBlock, onAdd
             style={{...S.input,fontSize:12}} />
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
