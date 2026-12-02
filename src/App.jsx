@@ -2335,7 +2335,9 @@ function ImportTab({ clients }) {
             loggedBy: "coach-import",
             source: "craft-import",
           };
-          await addDoc(collection(db, "workoutLogs"), logDoc);
+          const cleanLog = JSON.parse(JSON.stringify(logDoc));
+          cleanLog.importedAt = serverTimestamp();
+          await addDoc(collection(db, "workoutLogs"), cleanLog);
         }
 
         // Save as program template if requested
@@ -2348,7 +2350,10 @@ function ImportTab({ clients }) {
             source: "craft-import",
           };
           if (assignToClient) programDoc.assignedClientId = assignToClient;
-          await addDoc(collection(db, "programs"), programDoc);
+          // Strip undefined values (Firestore rejects them at any depth)
+          const cleanDoc = JSON.parse(JSON.stringify(programDoc));
+          cleanDoc.createdAt = serverTimestamp();
+          await addDoc(collection(db, "programs"), cleanDoc);
         }
 
         setImportResult({ success: true, count: totalExercises, days: sources.length });
