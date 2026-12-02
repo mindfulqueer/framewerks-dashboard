@@ -1518,6 +1518,204 @@ function TrainerTab({ clients, workoutLogs }) {
   );
 }
 
+// --- Warmup Library -----------------------------------------------------------
+function WarmupLibrary({ onSelectWarmup }) {
+  const [templates, setTemplates] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null); // null or template object
+  const [showForm, setShowForm] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formExercises, setFormExercises] = useState([{ label: "1A", corrective: "", movementPrep: "" }]);
+  const [formNotes, setFormNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, "warmupTemplates"), snap => {
+      setTemplates(snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
+      setLoading(false);
+    });
+    return unsub;
+  }, []);
+
+  const addRow = () => {
+    const nextNum = Math.floor(formExercises.length / 2) + 1;
+    const nextLetter = formExercises.length % 2 === 0 ? "A" : "B";
+    setFormExercises([...formExercises, { label: nextNum + nextLetter, corrective: "", movementPrep: "" }]);
+  };
+
+  const removeRow = (idx) => {
+    if (formExercises.length <= 1) return;
+    setFormExercises(formExercises.filter((_, i) => i !== idx));
+  };
+
+  const updateRow = (idx, field, value) => {
+    const updated = [...formExercises];
+    updated[idx] = { ...updated[idx], [field]: value };
+    setFormExercises(updated);
+  };
+
+  const startEdit = (tmpl) => {
+    setEditing(tmpl);
+    setFormName(tmpl.name);
+    setFormExercises(tmpl.exercises && tmpl.exercises.length > 0 ? tmpl.exercises : [{ label: "1A", corrective: "", movementPrep: "" }]);
+    setFormNotes(tmpl.notes || "");
+    setShowForm(true);
+  };
+
+  const startNew = () => {
+    setEditing(null);
+    setFormName("");
+    setFormExercises([{ label: "1A", corrective: "", movementPrep: "" }]);
+    setFormNotes("");
+    setShowForm(true);
+  };
+
+  const handleSave = async () => {
+    if (!formName.trim()) return;
+    setSaving(true);
+    const data = {
+      name: formName.trim(),
+      exercises: formExercises.filter(e => e.corrective || e.movementPrep),
+      notes: formNotes.trim(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      if (editing) {
+        await updateDoc(doc(db, "warmupTemplates", editing.id), data);
+      } else {
+        data.createdAt = serverTimestamp();
+        await addDoc(collection(db, "warmupTemplates"), data);
+      }
+      setShowForm(false);
+      setEditing(null);
+    } catch (err) {
+      console.error("Save warmup error:", err);
+    }
+    setSaving(false);
+  };
+
+  const handleDelete = async (id) => {
+    if (!confirm("Delete this warm-up template?")) return;
+    try { await deleteDoc(doc(db, "warmupTemplates", id)); } catch (err) { console.error(err); }
+  };
+
+  return (
+    <div>
+      <div style={{ marginBottom: 24 }}>
+        <div style={S.sectionTitle}>WARM-UP LIBRARY</div>
+        <div style={S.sectionSub}>CREATE AND REUSE WARM-UP TEMPLATES ACROSS WORKOUTS</div>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <div style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted }}>
+          {templates.length} template{templates.length !== 1 ? "s" : ""} saved
+        </div>
+        <button onClick={startNew} style={{ ...S.btn("primary"), fontSize: 13 }}>+ NEW WARM-UP</button>
+      </div>
+
+      {/* Form for creating/editing */}
+      {showForm && (
+        <div style={{ ...S.card, marginBottom: 20, padding: 20, borderLeft: "3px solid " + C.accent }}>
+          <div style={{ fontSize: 16, fontFamily: F.display, color: C.accent, marginBottom: 12, letterSpacing: "0.1em" }}>
+            {editing ? "EDIT WARM-UP" : "NEW WARM-UP TEMPLATE"}
+          </div>
+
+          <div style={S.label}>TEMPLATE NAME</div>
+          <input value={formName} onChange={e => setFormName(e.target.value)}
+            placeholder="e.g. Standard Correctives, Lower Body Prep"
+            style={{ ...S.input, marginBottom: 16 }} />
+
+          <div style={S.label}>NOTES / INSTRUCTIONS</div>
+          <textarea value={formNotes} onChange={e => setFormNotes(e.target.value)}
+            placeholder="e.g. Always foam roll first! Aim for 1 minute of intentional movement..."
+            rows={2} style={{ ...S.input, marginBottom: 16, resize: "vertical" }} />
+
+          <div style={{ display: "grid", gridTemplateColumns: "50px 1fr 1fr 36px", gap: 8, marginBottom: 8 }}>
+            <div style={{ ...S.label, marginBottom: 0 }}></div>
+            <div style={{ ...S.label, marginBottom: 0 }}>CORRECTIVE</div>
+            <div style={{ ...S.label, marginBottom: 0 }}>MOVEMENT PREP</div>
+            <div></div>
+          </div>
+          {formExercises.map((ex, i) => (
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "50px 1fr 1fr 36px", gap: 8, marginBottom: 6 }}>
+              <input value={ex.label} onChange={e => updateRow(i, "label", e.target.value)}
+                style={{ ...S.input, textAlign: "center", fontSize: 12, padding: "6px 4px" }} />
+              <input value={ex.corrective} onChange={e => updateRow(i, "corrective", e.target.value)}
+                placeholder="e.g. Banded Pelvic Tilts" style={{ ...S.input, fontSize: 12, padding: "6px 8px" }} />
+              <input value={ex.movementPrep} onChange={e => updateRow(i, "movementPrep", e.target.value)}
+                placeholder="e.g. Knee Hugs to Lunge" style={{ ...S.input, fontSize: 12, padding: "6px 8px" }} />
+              <button onClick={() => removeRow(i)}
+                style={{ ...S.btn("ghost"), fontSize: 14, padding: "4px 8px", color: C.accentRed }}>\u00d7</button>
+            </div>
+          ))}
+          <button onClick={addRow} style={{ ...S.btn("ghost"), fontSize: 12, marginTop: 4 }}>+ ADD ROW</button>
+
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <button onClick={handleSave} disabled={saving || !formName.trim()}
+              style={{ ...S.btn("primary"), opacity: (saving || !formName.trim()) ? 0.5 : 1 }}>
+              {saving ? "SAVING..." : editing ? "UPDATE" : "SAVE TEMPLATE"}
+            </button>
+            <button onClick={() => { setShowForm(false); setEditing(null); }}
+              style={S.btn("ghost")}>CANCEL</button>
+          </div>
+        </div>
+      )}
+
+      {/* Template list */}
+      {loading ? (
+        <div style={{ ...S.card, textAlign: "center", padding: 40 }}>
+          <div style={{ fontFamily: F.body, color: C.textMuted }}>Loading templates...</div>
+        </div>
+      ) : templates.length === 0 && !showForm ? (
+        <div style={{ ...S.card, textAlign: "center", padding: "40px 20px" }}>
+          <div style={{ fontSize: 24, marginBottom: 8 }}>\ud83c\udfcb\ufe0f</div>
+          <div style={{ fontFamily: F.body, color: C.textMuted, fontSize: 13 }}>
+            No warm-up templates yet. Create one to reuse across workouts.
+          </div>
+        </div>
+      ) : (
+        <div>
+          {templates.map(tmpl => (
+            <div key={tmpl.id} style={{ ...S.card, marginBottom: 8, padding: "14px 16px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                <div>
+                  <div style={{ fontSize: 16, fontFamily: F.display, fontWeight: 700, letterSpacing: "0.05em" }}>
+                    {(tmpl.name || "Untitled").toUpperCase()}
+                  </div>
+                  {tmpl.notes && (
+                    <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, marginTop: 4, fontStyle: "italic" }}>
+                      {tmpl.notes}
+                    </div>
+                  )}
+                  {tmpl.exercises && tmpl.exercises.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      {tmpl.exercises.map((ex, i) => (
+                        <div key={i} style={{ fontSize: 12, fontFamily: F.body, color: C.text, display: "flex", gap: 8, marginBottom: 2 }}>
+                          <span style={{ color: C.accentBlue, minWidth: 24 }}>{ex.label}</span>
+                          <span>{ex.corrective}</span>
+                          {ex.movementPrep && <span style={{ color: C.textMuted }}>|</span>}
+                          {ex.movementPrep && <span>{ex.movementPrep}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {onSelectWarmup && (
+                    <button onClick={() => onSelectWarmup(tmpl)} style={{ ...S.btn("primary"), fontSize: 11, padding: "4px 10px" }}>USE</button>
+                  )}
+                  <button onClick={() => startEdit(tmpl)} style={{ ...S.btn("ghost"), fontSize: 11, padding: "4px 10px" }}>EDIT</button>
+                  <button onClick={() => handleDelete(tmpl.id)} style={{ ...S.btn("ghost"), fontSize: 11, padding: "4px 10px", color: C.accentRed }}>DEL</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // --- Import Tab ----------------------------------------------------------------
 function ImportTab({ clients }) {
   const [importMode, setImportMode] = useState("text"); // text, pdf, link
@@ -1825,6 +2023,31 @@ function ImportTab({ clients }) {
     return day;
   };
 
+  // ---- Split multi-day PDF into separate days ----
+  const parseCraftMultiDay = (text) => {
+    const dayRegex = /(?=Day\s+\d+\s*:)/gi;
+    const sections = text.split(dayRegex).filter(s => s.trim().length > 50);
+    const days = [];
+    let programTitle = "";
+    for (const section of sections) {
+      const dayMatch = section.match(/^Day\s+(\d+)\s*:\s*(.+)/im);
+      if (!dayMatch) {
+        const titleMatch = section.match(/^(Cycle\s+\d+[^\n]*|[^\n]*Training[^\n]*)/im);
+        if (titleMatch) programTitle = titleMatch[1].trim();
+        continue;
+      }
+      const hasBlocks = /Block\s+[A-Z]/i.test(section);
+      const hasWarmUp = /Warm\s*Up/i.test(section);
+      if (hasBlocks || (hasWarmUp && section.length > 200)) {
+        const dayData = parseCraftFormat(section);
+        if (!dayData.name) dayData.name = "Day " + dayMatch[1] + ": " + dayMatch[2].trim();
+        dayData.dayNumber = parseInt(dayMatch[1]);
+        days.push(dayData);
+      }
+    }
+    return { days, programTitle };
+  };
+
   // ---- Simple text parser (existing) ----
   const parseSimpleText = (text) => {
     if (!text.trim()) return [];
@@ -1860,12 +2083,19 @@ function ImportTab({ clients }) {
   const detectAndParse = (text) => {
     const hasBlockMarkers = /block\s+[A-Z]/im.test(text);
     const hasWarmUp = /warm\s*up/im.test(text);
-    const hasDayTitle = /^day\s*\d+/im.test(text);
+    const hasDayTitle = /day\s*\d+\s*:/im.test(text);
     const isCraftFormat = hasBlockMarkers && (hasWarmUp || hasDayTitle);
 
     if (isCraftFormat) {
-      const dayData = parseCraftFormat(text);
-      return { type: "craft", dayData };
+      const dayHeaders = text.match(/Day\s+\d+\s*:/gi) || [];
+      const uniqueDays = new Set(dayHeaders.map(h => h.match(/\d+/)[0]));
+      if (uniqueDays.size > 1) {
+        const { days, programTitle } = parseCraftMultiDay(text);
+        return { type: "craft-multi", days, programTitle };
+      } else {
+        const dayData = parseCraftFormat(text);
+        return { type: "craft", dayData };
+      }
     } else {
       const rows = parseSimpleText(text);
       return { type: "simple", rows };
@@ -1885,19 +2115,21 @@ function ImportTab({ clients }) {
         const items = await extractPdfText(file);
         const text = buildLines(items);
         const result = detectAndParse(text);
-        newFiles.push({
-          name: file.name,
-          text,
-          ...result,
-        });
+        if (result.type === "craft-multi" && result.days && result.days.length > 0) {
+          if (result.programTitle) { setProgramName(result.programTitle); setWorkoutName(result.programTitle); }
+          for (const day of result.days) {
+            newFiles.push({ name: day.name || "Day " + (day.dayNumber || ""), text: "", type: "craft", dayData: day });
+          }
+        } else {
+          newFiles.push({ name: file.name, text, ...result });
+        }
       }
       setUploadedFiles(prev => [...prev, ...newFiles]);
-      setActiveDay(uploadedFiles.length); // switch to first new file
-
-      // If single file and craft format, auto-populate workout name
+      setActiveDay(uploadedFiles.length);
       if (newFiles.length === 1 && newFiles[0].type === "craft" && newFiles[0].dayData) {
-        setWorkoutName(newFiles[0].dayData.name || file.name.replace(".pdf", ""));
+        setWorkoutName(newFiles[0].dayData.name || "Imported Workout");
       }
+      if (newFiles.length > 1) { setSaveAsProgram(true); }
     } catch (err) {
       console.error("PDF parse error:", err);
       setImportResult({ success: false, error: "Failed to parse PDF: " + err.message });
@@ -2284,7 +2516,7 @@ function ImportTab({ clients }) {
     <div>
       <div style={{ marginBottom: 24 }}>
         <div style={S.sectionTitle}>IMPORT WORKOUTS</div>
-        <div style={S.sectionSub}>IMPORT FROM PDF, LINK, OR PASTE FROM SPREADSHEETS</div>
+        <div style={S.sectionSub}>IMPORT FROM PDF, LINK, OR PASTE · MULTI-DAY PDFS AUTO-SPLIT</div>
       </div>
 
       {/* Import mode tabs */}
@@ -2420,6 +2652,34 @@ function ImportTab({ clients }) {
                 style={{ accentColor: C.accent }} />
               Also save as a reusable program template
             </label>
+            {(uploadedFiles.some(f => f.type === "craft" && f.dayData && f.dayData.warmup && f.dayData.warmup.length > 0) || (parsedData && parsedData.warmup && parsedData.warmup.length > 0)) && (
+              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontFamily: F.body, fontSize: 13, color: C.text, marginTop: 8 }}>
+                <input type="checkbox" id="saveWarmup" style={{ accentColor: C.accentGreen }}
+                  onChange={async (e) => {
+                    if (e.target.checked) {
+                      const sources = uploadedFiles.filter(f => f.type === "craft" && f.dayData?.warmup?.length > 0);
+                      const src = sources[0]?.dayData || parsedData;
+                      if (src && src.warmup) {
+                        const exercises = src.warmup.filter(w => !w.isNote).map(w => ({
+                          label: w.label || "", corrective: w.name || "", movementPrep: "",
+                        }));
+                        const name = prompt("Warm-up template name:", "Imported Warm-Up");
+                        if (name) {
+                          try {
+                            await addDoc(collection(db, "warmupTemplates"), {
+                              name, exercises, notes: src.warmup.find(w => w.isNote)?.name || "",
+                              createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+                            });
+                            alert("Warm-up saved as template!");
+                          } catch (err) { alert("Error saving: " + err.message); }
+                        }
+                        e.target.checked = false;
+                      }
+                    }
+                  }} />
+                Save detected warm-up as a reusable template
+              </label>
+            )}
             {saveAsProgram && (
               <div style={{ marginTop: 10 }}>
                 <input value={programName} onChange={e => setProgramName(e.target.value)}
@@ -2607,6 +2867,7 @@ export default function App() {
     { id: "programs", label: "PROGRAMS" },
     { id: "train", label: "TRAIN" },
     { id: "import", label: "IMPORT" },
+        { id: "warmups", label: "WARM-UPS" },
   ];
 
   return (
@@ -2675,6 +2936,7 @@ export default function App() {
         {tab === "programs" && <ProgramsTab clients={clients} />}
         {tab === "train" && <TrainerTab clients={clients} workoutLogs={workoutLogs} />}
         {tab === "import" && <ImportTab clients={clients} />}
+              {tab === "warmups" && <WarmupLibrary />}
       </div>
     </div>
   );
