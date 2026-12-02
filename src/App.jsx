@@ -472,7 +472,7 @@ function ProgramsTab({ clients }) {
                 onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
                 <div style={{ fontSize: 22, fontFamily: F.display }}>{program.name}</div>
                 <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>
-                  {program.weeks} weeks · {(program.days||program.blocks||[]).length} {program.days?"days":"blocks"} · {totalExercises} exercises
+                  {program.weeks} weeks · {(program.days||program.blocks||[]).length} {program.days?"days":"blocks"} · {totalExercises} exercises{(program.days||[]).some(d=>d.type==="cardio") ? " · includes cardio" : ""}
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {assignedClient && <span style={S.pill(C.accentGreen)}>{assignedClient.name || assignedClient.email}</span>}
@@ -1456,7 +1456,49 @@ function TrainerTab({ clients, workoutLogs }) {
       )}
 
       {/* Day Preview */}
-      {day && (day.blocks || []).map((block, bi) => (
+      {day && day.type === "cardio" ? (
+        <div style={{ ...S.card, padding: 20, marginBottom: 12, borderLeft: "3px solid " + C.accentGreen }}>
+          <div style={{ fontSize: 20, fontFamily: F.display, color: C.accentGreen, letterSpacing: "0.1em", marginBottom: 16 }}>CARDIO SESSION</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+            {day.cardio?.modality && (
+              <div>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 4 }}>MODALITY</div>
+                <div style={{ fontSize: 15, fontFamily: F.body, color: C.text }}>{day.cardio.modality}</div>
+              </div>
+            )}
+            {day.cardio?.mode && (
+              <div>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 4 }}>MODE</div>
+                <div style={{ fontSize: 15, fontFamily: F.body, color: C.text }}>{day.cardio.mode}</div>
+              </div>
+            )}
+            {day.cardio?.effort && (
+              <div>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 4 }}>EFFORT</div>
+                <div style={{ fontSize: 15, fontFamily: F.body, color: C.text }}>{day.cardio.effort}</div>
+              </div>
+            )}
+            {day.cardio?.targetHR && (
+              <div>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 4 }}>TARGET HR</div>
+                <div style={{ fontSize: 15, fontFamily: F.body, color: C.text }}>{day.cardio.targetHR}</div>
+              </div>
+            )}
+            {day.cardio?.time && (
+              <div>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 4 }}>TIME</div>
+                <div style={{ fontSize: 15, fontFamily: F.body, color: C.text }}>{day.cardio.time}</div>
+              </div>
+            )}
+          </div>
+          {day.cardio?.notes && (
+            <div>
+              <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 4 }}>NOTES</div>
+              <div style={{ fontSize: 13, fontFamily: F.body, color: C.text, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{day.cardio.notes}</div>
+            </div>
+          )}
+        </div>
+      ) : day && (day.blocks || []).map((block, bi) => (
         <div key={bi} style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 12, fontFamily: F.display, color: C.accent, letterSpacing: "0.15em", marginBottom: 8 }}>
             BLOCK {String.fromCharCode(65 + bi)}{block.label ? ` — ${block.label.toUpperCase()}` : ""}

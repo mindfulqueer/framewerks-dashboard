@@ -50,7 +50,8 @@ const mkId  = () => `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 const mkEx  = (d = {}) => ({ id: mkId(), name: d.name || "", sets: d.sets || 3, reps: d.reps || "8-10", tempo: d.tempo || "", rpe: d.rpe || "", rest: d.rest || "60s", startWeight: d.startWeight || "", notes: d.notes || "", groupId: d.groupId || null });
 const mkBlk = (idx) => ({ id: mkId(), name: `Block ${String.fromCharCode(65 + idx)}`, type: "straight", exercises: [] });
 const mkSEx = () => ({ id: mkId(), name: "", duration: "" });
-const mkDay = (idx) => ({ id: mkId(), name: `Day ${idx + 1}`, warmup: [], blocks: [mkBlk(0)], cooldown: { exercises: [], breathing: { pattern: "4-4-4-4", notes: "" } } });
+const mkDay = (idx) => ({ id: mkId(), name: `Day ${idx + 1}`, type: "strength", warmup: [], blocks: [mkBlk(0)], cooldown: { exercises: [], breathing: { pattern: "4-4-4-4", notes: "" } } });
+const mkCardioDay = (idx) => ({ id: mkId(), name: `Day ${idx + 1}`, type: "cardio", cardio: { modality: "", mode: "", effort: "", targetHR: "", time: "", notes: "" } });
 
 const BLOCK_COLORS  = { straight: C.accent, circuit: C.accentBlue, superset: C.accentGreen, emom: C.accentOrange };
 const GROUP_PALETTE = [C.accent, C.accentBlue, C.accentGreen, C.accentOrange, C.accentRed, "#CC44FF"];
@@ -482,15 +483,93 @@ function DayEditor({ day, dayIdx, onUpdate, onRemove }) {
 
   return (
     <div style={{ border:`1px solid ${C.borderLight}`, borderRadius:12, padding:"20px", marginBottom:16, background:C.surface }}>
-      <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:20 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:16 }}>
         <div style={{fontSize:32, fontFamily:F.display, color:C.accent, lineHeight:1}}>D{dayIdx+1}</div>
         <input value={day.name} onChange={e=>onUpdate("name",e.target.value)}
-          style={{...S.input, width:230, padding:"8px 12px", fontSize:15}} />
+          style={{...S.input, width:200, padding:"8px 12px", fontSize:15}} />
+        <div style={{display:"flex", gap:0, borderRadius:8, overflow:"hidden", border:`1px solid ${C.border}`}}>
+          {["strength","cardio"].map(t => (
+            <button key={t} onClick={() => {
+              if (t === "cardio" && day.type !== "cardio") {
+                onUpdate("type", "cardio");
+                if (!day.cardio) onUpdate("cardio", { modality: "", mode: "", effort: "", targetHR: "", time: "", notes: "" });
+              } else if (t === "strength" && day.type === "cardio") {
+                onUpdate("type", "strength");
+                if (!day.blocks || day.blocks.length === 0) onUpdate("blocks", [mkBlk(0)]);
+              }
+            }} style={{
+              padding:"6px 14px", border:"none", cursor:"pointer", fontSize:11, fontFamily:F.display,
+              letterSpacing:"0.1em", transition:"all 0.15s",
+              background: (day.type || "strength") === t ? (t === "cardio" ? C.accentGreen : C.accent) : "transparent",
+              color: (day.type || "strength") === t ? "#000" : C.textMuted,
+            }}>{t.toUpperCase()}</button>
+          ))}
+        </div>
         <button onClick={onRemove} style={{...S.btn("dim"), fontSize:11, padding:"6px 12px", marginLeft:"auto", color:C.accentRed, borderColor:C.accentRed+"44"}}>
           REMOVE DAY
         </button>
       </div>
 
+      {/* Cardio Layout */}
+      {day.type === "cardio" ? (
+        <div style={{padding:16, background:C.card, borderRadius:10, border:`1px solid ${C.accentGreen}33`}}>
+          {secHd("\ud83c\udfc3","CARDIO SESSION",C.accentGreen)}
+          <div style={{display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:12}}>
+            <div>
+              <label style={S.label}>MODALITY</label>
+              <input value={day.cardio?.modality || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), modality: e.target.value})}
+                placeholder="e.g. Running, Cycling, Rowing, Swimming"
+                style={{...S.input, padding:"8px 11px"}} />
+            </div>
+            <div>
+              <label style={S.label}>MODE</label>
+              <div style={{display:"flex", gap:6}}>
+                {["Steady State","Intervals"].map(m => (
+                  <button key={m} onClick={() => onUpdate("cardio", {...(day.cardio||{}), mode: m})}
+                    style={{
+                      flex:1, padding:"8px 10px", borderRadius:8, border:`1px solid ${C.border}`, cursor:"pointer",
+                      fontSize:12, fontFamily:F.body, transition:"all 0.15s",
+                      background: day.cardio?.mode === m ? C.accentGreen+"25" : "transparent",
+                      color: day.cardio?.mode === m ? C.accentGreen : C.textMuted,
+                      borderColor: day.cardio?.mode === m ? C.accentGreen+"66" : C.border,
+                    }}>{m}</button>
+                ))}
+                <input value={!["Steady State","Intervals"].includes(day.cardio?.mode||"") ? (day.cardio?.mode||"") : ""}
+                  onChange={e => onUpdate("cardio", {...(day.cardio||{}), mode: e.target.value})}
+                  placeholder="Custom..."
+                  style={{...S.input, flex:1, padding:"8px 10px", fontSize:12}} />
+              </div>
+            </div>
+          </div>
+          <div style={{display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12, marginBottom:12}}>
+            <div>
+              <label style={S.label}>EFFORT (RPE)</label>
+              <input value={day.cardio?.effort || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), effort: e.target.value})}
+                placeholder="e.g. RPE 6-7"
+                style={{...S.input, padding:"8px 11px"}} />
+            </div>
+            <div>
+              <label style={S.label}>TARGET HEART RATE</label>
+              <input value={day.cardio?.targetHR || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), targetHR: e.target.value})}
+                placeholder="e.g. 65-75%"
+                style={{...S.input, padding:"8px 11px"}} />
+            </div>
+            <div>
+              <label style={S.label}>TIME</label>
+              <input value={day.cardio?.time || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), time: e.target.value})}
+                placeholder="e.g. 30 min, 45 min"
+                style={{...S.input, padding:"8px 11px"}} />
+            </div>
+          </div>
+          <div>
+            <label style={S.label}>NOTES</label>
+            <textarea value={day.cardio?.notes || ""} onChange={e => onUpdate("cardio", {...(day.cardio||{}), notes: e.target.value})}
+              placeholder="Specific instructions, intervals breakdown, terrain notes..."
+              rows={3} style={{...S.input, resize:"vertical"}} />
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Warm Up */}
       <div style={{marginBottom:22}}>
         {secHd("🔥","WARM UP",C.accentOrange)}
@@ -549,6 +628,8 @@ function DayEditor({ day, dayIdx, onUpdate, onRemove }) {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
