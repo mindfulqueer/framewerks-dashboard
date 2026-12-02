@@ -1,0 +1,1909 @@
+import ProgramDesigner from "./ProgramDesigner";
+import { ProgramEditor, ProgramCalendar, ClientAnalytics, HabitAssignment, PerfGoalAssignment, WorkoutSummaryEditor } from "./CoachFeatures";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import {
+  getFirestore, collection, query, where, orderBy, getDocs,
+  onSnapshot, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, setDoc, getDoc
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import {
+  getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+// ─── Firebase ────────────────────────────────────────────────────────────────
+const firebaseConfig = {
+  apiKey: "AIzaSyDwCIb6OQ40TDNlNr1TjxO4kZVf2Ho62X8",
+  authDomain: "framewerks-coach.firebaseapp.com",
+  projectId: "framewerks-coach",
+  storageBucket: "framewerks-coach.firebasestorage.app",
+  messagingSenderId: "850336233136",
+  appId: "1:850336233136:web:2bf59afb82672435c4ed75"
+};
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+const provider = new GoogleAuthProvider();
+
+// ─── Design Tokens ────────────────────────────────────────────────────────────
+const C = {
+  bg: "#0A0A0A", surface: "#111111", card: "#161616", border: "#252525",
+  borderLight: "#2E2E2E", accent: "#E8FF00", accentRed: "#FF3D3D",
+  accentBlue: "#00C8FF", accentGreen: "#00FF88", accentOrange: "#FF8C00",
+  text: "#FFFFFF", textMuted: "#777777", textDim: "#444444",
+};
+const F = { display: "'Bebas Neue', 'Impact', sans-serif", body: "system-ui, -apple-system, sans-serif" };
+
+// ─── Shared Styles ────────────────────────────────────────────────────────────
+const S = {
+  card: { background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "16px 20px", marginBottom: 10 },
+  pill: (color = C.accent) => ({
+    display: "inline-flex", alignItems: "center", padding: "3px 10px", borderRadius: 20,
+    fontSize: 10, fontFamily: F.body, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase",
+    background: color + "20", color, border: `1px solid ${color}33`,
+  }),
+  btn: (v = "primary") => ({
+    display: "inline-flex", alignItems: "center", justifyContent: "center",
+    gap: 8, padding: "10px 20px", borderRadius: 8, border: "none",
+    cursor: "pointer", fontFamily: F.display, letterSpacing: "0.08em", fontSize: 15, transition: "all 0.15s",
+    ...(v === "primary" ? { background: C.accent, color: "#000" }
+      : v === "danger" ? { background: C.accentRed, color: "#fff" }
+      : v === "ghost" ? { background: "transparent", color: C.text, border: `1px solid ${C.border}` }
+      : v === "dim" ? { background: "transparent", color: C.textMuted, border: `1px solid ${C.border}` }
+      : v === "blue" ? { background: C.accentBlue + "22", color: C.accentBlue, border: `1px solid ${C.accentBlue}44` }
+      : {}),
+  }),
+  input: {
+    width: "100%", background: C.surface, border: `1px solid ${C.border}`,
+    borderRadius: 8, padding: "10px 14px", color: C.text,
+    fontSize: 14, fontFamily: F.body, outline: "none", boxSizing: "border-box",
+  },
+  label: {
+    fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700,
+    letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 6, display: "block",
+  },
+  sectionTitle: { fontSize: 32, fontFamily: F.display, letterSpacing: "0.05em", lineHeight: 1 },
+  sectionSub: { fontSize: 11, fontFamily: F.body, color: C.textMuted, letterSpacing: "0.08em", marginTop: 4 },
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+const fmtDate = (ts) => {
+  if (!ts) return "–";
+  const d = ts?.toDate ? ts.toDate() : new Date(ts);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" });
+};
+const fmtTime = (ts) => {
+  if (!ts) return "";
+  const d = ts?.toDate ? ts.toDate() : new Date(ts);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+const fmtDateTime = (ts) => {
+  if (!ts) return "–";
+  const d = ts?.toDate ? ts.toDate() : new Date(ts);
+  return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+const getBlockLabel = (blockIndex, exerciseIndex) => `${String.fromCharCode(65 + blockIndex)}${exerciseIndex + 1}`;
+
+// ─── Login ────────────────────────────────────────────────────────────────────
+function LoginScreen() {
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const login = async () => {
+    setLoading(true); setErr("");
+    try { await signInWithPopup(auth, provider); }
+    catch { setErr("Sign in failed. Try again."); setLoading(false); }
+  };
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg, display: "flex", fontFamily: F.display }}>
+      <div style={{ width: 420, background: C.surface, borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", justifyContent: "center", padding: "60px 48px" }}>
+        <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, letterSpacing: "0.3em", marginBottom: 12 }}>FRAMEWERKS</div>
+        <div style={{ fontSize: 72, color: C.accent, lineHeight: 0.9, marginBottom: 8 }}>
+          COACH<br /><span style={{ color: C.text }}>DASH</span><span style={{ color: C.accentRed }}>.</span>
+        </div>
+        <div style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginTop: 16, lineHeight: 1.7, maxWidth: 280 }}>
+          Real-time client progress. Live workout feeds. Complete training history. All in one place.
+        </div>
+        <div style={{ marginTop: 40 }}>
+          {err && <div style={{ background: C.accentRed + "22", border: `1px solid ${C.accentRed}44`, borderRadius: 8, padding: "10px 14px", marginBottom: 14, fontSize: 12, fontFamily: F.body, color: C.accentRed }}>{err}</div>}
+          <button onClick={login} disabled={loading} style={{ ...S.btn("primary"), width: "100%", fontSize: 20, padding: "16px 24px", opacity: loading ? 0.6 : 1 }}>
+            {loading ? "SIGNING IN..." : "SIGN IN WITH GOOGLE"}
+          </button>
+        </div>
+      </div>
+      <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
+        <div style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gridTemplateRows: "repeat(6, 1fr)", gap: 1 }}>
+          {Array(48).fill(0).map((_, i) => (
+            <div key={i} style={{ background: i % 7 === 0 ? C.accent + "08" : i % 5 === 0 ? C.accentRed + "05" : C.surface, borderRadius: 4 }} />
+          ))}
+        </div>
+        <div style={{ fontSize: 140, lineHeight: 1, color: C.accent + "10", fontFamily: F.display, zIndex: 1 }}>FW</div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Stat Card ────────────────────────────────────────────────────────────────
+function StatCard({ label, value, color = C.text, sub }) {
+  return (
+    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "16px 20px" }}>
+      <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontSize: 42, fontFamily: F.display, color, lineHeight: 1, marginTop: 6 }}>{value}</div>
+      {sub && <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, marginTop: 4 }}>{sub}</div>}
+    </div>
+  );
+}
+
+// ─── Overview Tab ─────────────────────────────────────────────────────────────
+function OverviewTab({ clients, workoutLogs, filterClientId, onFilterClient, onViewLog }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const todayLogs = workoutLogs.filter(l => {
+    const d = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
+    return d.toISOString().slice(0, 10) === today;
+  });
+  const weekLogs = workoutLogs.filter(l => {
+    const d = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
+    return (Date.now() - d.getTime()) < 7 * 24 * 60 * 60 * 1000;
+  });
+
+  const getClientName = (userId) => {
+    const c = clients.find(c => c.userId === userId || c.id === userId);
+    return c?.name || c?.email?.split("@")[0] || userId?.slice(0, 10) + "...";
+  };
+
+  const filteredLogs = filterClientId ? workoutLogs.filter(l => l.userId === filterClientId) : workoutLogs;
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 24 }}>
+        <div>
+          <div style={S.sectionTitle}>OVERVIEW</div>
+          <div style={S.sectionSub}>{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <label style={{ ...S.label, marginBottom: 0 }}>FILTER:</label>
+          <select value={filterClientId || ""} onChange={e => onFilterClient(e.target.value || null)}
+            style={{ ...S.input, width: "auto", minWidth: 180, fontSize: 13 }}>
+            <option value="">All Clients</option>
+            {clients.map(c => <option key={c.id} value={c.userId || c.id}>{c.name || c.email}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 28 }}>
+        <StatCard label="Total Clients" value={clients.length} color={C.accent} />
+        <StatCard label="Today" value={todayLogs.length} color={C.accentBlue} sub="workouts completed" />
+        <StatCard label="This Week" value={weekLogs.length} color={C.accentGreen} sub="total workouts" />
+      </div>
+
+      <div>
+        {/* Recent Workouts */}
+        <div>
+          <div style={{ fontSize: 18, fontFamily: F.display, letterSpacing: "0.05em", marginBottom: 12 }}>RECENT WORKOUTS</div>
+          {filteredLogs.slice(0, 10).map((log, i) => (
+            <div key={log.id || i} onClick={() => onViewLog(log)}
+              style={{ ...S.card, cursor: "pointer", marginBottom: 8 }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = C.borderLight}
+              onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontSize: 15, fontFamily: F.display }}>{log.workoutName}</div>
+                  <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentBlue, marginTop: 1 }}>{getClientName(log.userId)}</div>
+                  <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, marginTop: 1 }}>
+                    {fmtDateTime(log.completedAt)}{log.duration ? ` · ${Math.floor(log.duration / 60)}min` : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {log.rating && <div style={{ fontFamily: F.display, fontSize: 18, color: C.accent }}>{log.rating}★</div>}
+                  <div style={{ color: C.textDim, fontSize: 20 }}>›</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Clients Tab ──────────────────────────────────────────────────────────────
+function ClientsTab({ clients, workoutLogs, clientUserData={}, clientWeightLogs={}, onAddClient, onSelectClient }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [newClient, setNewClient] = useState({ name: "", email: "", program: "Rebuild Method" });
+  const [saving, setSaving] = useState(false);
+  const [linkEmail, setLinkEmail] = useState({});
+  const [linking, setLinking] = useState({});
+  const [linkMsg, setLinkMsg] = useState({});
+
+  const handleAdd = async () => {
+    if (!newClient.name || !newClient.email) return;
+    setSaving(true);
+    try {
+      await addDoc(collection(db, "clients"), { ...newClient, createdAt: serverTimestamp(), active: true });
+      setNewClient({ name: "", email: "", program: "Rebuild Method" });
+      setShowAdd(false);
+      onAddClient();
+    } catch (e) { console.error(e); }
+    setSaving(false);
+  };
+
+  const handleLink = async (clientId) => {
+    const email = linkEmail[clientId];
+    if (!email) return;
+    setLinking({ ...linking, [clientId]: true });
+    try {
+      const q = query(collection(db, "workoutLogs"), where("userEmail", "==", email));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        const userId = snap.docs[0].data().userId;
+        await updateDoc(doc(db, "clients", clientId), { userId, linkedEmail: email });
+        setLinkMsg({ ...linkMsg, [clientId]: "✓ Linked successfully!" });
+        onAddClient();
+      } else {
+        await updateDoc(doc(db, "clients", clientId), { linkedEmail: email, pendingLink: true });
+        setLinkMsg({ ...linkMsg, [clientId]: "Email saved — will link when client logs their first workout." });
+        onAddClient();
+      }
+    } catch (e) { console.error(e); }
+    setLinking({ ...linking, [clientId]: false });
+  };
+
+  const getClientLogs = (client) => workoutLogs.filter(l => l.userId === client.userId || l.userId === client.id);
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 24 }}>
+        <div>
+          <div style={S.sectionTitle}>CLIENTS</div>
+          <div style={S.sectionSub}>{clients.length} ATHLETES ENROLLED</div>
+        </div>
+        <button onClick={() => setShowAdd(!showAdd)} style={{ ...S.btn("primary"), fontSize: 14 }}>+ ADD CLIENT</button>
+      </div>
+
+      {showAdd && (
+        <div style={{ ...S.card, border: `1px solid ${C.accent}44`, marginBottom: 20 }}>
+          <div style={{ fontSize: 18, fontFamily: F.display, marginBottom: 16 }}>NEW CLIENT</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 16 }}>
+            <div>
+              <label style={S.label}>NAME</label>
+              <input value={newClient.name} onChange={e => setNewClient({ ...newClient, name: e.target.value })} placeholder="John Doe" style={S.input} />
+            </div>
+            <div>
+              <label style={S.label}>EMAIL</label>
+              <input value={newClient.email} onChange={e => setNewClient({ ...newClient, email: e.target.value })} placeholder="john@email.com" style={S.input} />
+            </div>
+            <div>
+              <label style={S.label}>PROGRAM</label>
+              <select value={newClient.program} onChange={e => setNewClient({ ...newClient, program: e.target.value })} style={{ ...S.input, fontFamily: F.body }}>
+                <option>Rebuild Method</option>
+                <option>Strength Foundation</option>
+                <option>Custom Program</option>
+              </select>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button onClick={() => setShowAdd(false)} style={{ ...S.btn("ghost"), flex: 1 }}>CANCEL</button>
+            <button onClick={handleAdd} disabled={saving} style={{ ...S.btn("primary"), flex: 2, opacity: saving ? 0.6 : 1 }}>
+              {saving ? "SAVING..." : "ADD CLIENT"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+        {clients.map(client => {
+          const logs = getClientLogs(client);
+          const lastLog = logs[0];
+          const isLinked = !!client.userId;
+          return (
+            <div key={client.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px", display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ width: 44, height: 44, borderRadius: "50%", background: isLinked ? C.accent : C.surface, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontFamily: F.display, color: isLinked ? "#000" : C.textMuted, flexShrink: 0 }}>
+                  {(client.name || client.email || "?")[0].toUpperCase()}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 18, fontFamily: F.display, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {client.name || client.email?.split("@")[0]}
+                  </div>
+                  <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{client.email}</div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <span style={S.pill(isLinked ? C.accentGreen : C.textDim)}>{isLinked ? "✓ LINKED" : "NOT LINKED"}</span>
+                <span style={S.pill(C.accentBlue)}>{logs.length} sessions</span>
+                {client.program && <span style={S.pill(C.textDim)}>{client.program}</span>}
+              </div>
+              {lastLog && <div style={{ fontSize: 10, fontFamily: F.body, color: C.textDim }}>Last workout: {fmtDate(lastLog.completedAt)}</div>}
+
+              {/* Live client data from app */}
+              {(() => {
+                const uid = client.userId;
+                const userData = uid ? clientUserData[uid] : null;
+                const wl = uid ? clientWeightLogs[uid] : null;
+                const latestWeight = wl?.[0]?.weight;
+                const goalWeight = userData?.profile?.goalWeight;
+                const todayKey = new Date().toISOString().slice(0, 10);
+                const wb = userData?.wellbeing?.[todayKey] || {};
+                const selectedGoals = (userData?.goals || []).filter(g => g.selected).slice(0, 2);
+                if (!userData && !latestWeight) return null;
+                return (
+                  <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                    {latestWeight && (
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.1em" }}>WEIGHT</span>
+                        <span style={{ fontSize: 13, fontFamily: F.display, color: C.accent }}>
+                          {latestWeight} lbs{goalWeight ? ` / ${goalWeight} goal` : ""}
+                        </span>
+                      </div>
+                    )}
+                    {Object.keys(wb).length > 0 && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {[["energy","⚡"],["sleep","😴"],["soreness","💪"],["stress","🧠"]].map(([k,i]) =>
+                          wb[k] ? <span key={k} style={{ fontSize: 10, fontFamily: F.body, background: C.surface, borderRadius: 6, padding: "2px 7px", color: C.textMuted }}>{i} {wb[k]}/5</span> : null
+                        )}
+                      </div>
+                    )}
+                    {selectedGoals.length > 0 && (
+                      <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted }}>
+                        🎯 {selectedGoals.map(g => g.name).join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Link section */}
+              {!isLinked && (
+                <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+                  <label style={S.label}>LINK CLIENT APP ACCOUNT</label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      placeholder="Client's Google email"
+                      value={linkEmail[client.id] || ""}
+                      onChange={e => setLinkEmail({ ...linkEmail, [client.id]: e.target.value })}
+                      style={{ ...S.input, flex: 1, padding: "8px 10px", fontSize: 12 }}
+                    />
+                    <button onClick={() => handleLink(client.id)} disabled={linking[client.id]}
+                      style={{ ...S.btn("blue"), padding: "8px 12px", fontSize: 12, flexShrink: 0 }}>
+                      LINK
+                    </button>
+                  </div>
+                  {linkMsg[client.id] && (
+                    <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentGreen, marginTop: 6 }}>{linkMsg[client.id]}</div>
+                  )}
+                </div>
+              )}
+
+              <button onClick={() => onSelectClient(client)} style={{ ...S.btn("ghost"), width: "100%", fontSize: 12, padding: "8px", marginTop: "auto" }}>
+                VIEW PROGRESS
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─── Programs Tab ─────────────────────────────────────────────────────────────
+function ProgramsTab({ clients }) {
+  const [view,            setView]           = useState("list");
+  const [programs,        setPrograms]        = useState([]);
+  const [selectedProgram, setSelectedProgram] = useState(null);
+  const [loading,         setLoading]         = useState(true);
+  const [showSummaryEditor, setShowSummaryEditor] = useState(false);
+
+  const loadPrograms = async () => {
+    setLoading(true);
+    try {
+      const snap = await getDocs(collection(db, "programs"));
+      setPrograms(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    } catch (e) { console.error(e); }
+    setLoading(false);
+  };
+
+  useEffect(() => { loadPrograms(); }, []);
+
+  // Duplicate program
+  const duplicateProgram = async (prog) => {
+    try {
+      const { id, ...data } = prog;
+      await addDoc(collection(db, "programs"), {
+        ...data,
+        name: `${prog.name} (Copy)`,
+        assignedClientId: null,
+        createdAt: serverTimestamp(),
+      });
+      loadPrograms();
+    } catch(e) { console.error(e); }
+  };
+
+  // Delete program
+  const deleteProgram = async (progId) => {
+    if(!window.confirm("Delete this program?")) return;
+    try {
+      await deleteDoc(doc(db, "programs", progId));
+      loadPrograms();
+    } catch(e) { console.error(e); }
+  };
+
+  if (view === "designer") return <ProgramDesigner clients={clients} onBack={() => { setView("list"); loadPrograms(); }} />;
+
+  if (view === "editor" && selectedProgram) return (
+    <ProgramEditor
+      program={selectedProgram}
+      clients={clients}
+      onBack={() => { setView("list"); loadPrograms(); }}
+      onSaved={(updated) => { setSelectedProgram(updated); loadPrograms(); }}
+    />
+  );
+
+  if (view === "summaries" && selectedProgram) return (
+    <div>
+      <button onClick={() => setView("list")} style={{ ...S.btn("dim"), fontSize: 12, padding: "6px 12px", marginBottom: 20 }}>← BACK</button>
+      <WorkoutSummaryEditor program={selectedProgram} clients={clients} onClose={() => setView("list")} />
+    </div>
+  );
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 24 }}>
+        <div>
+          <div style={S.sectionTitle}>PROGRAMS</div>
+          <div style={S.sectionSub}>{programs.length} PROGRAMS CREATED</div>
+        </div>
+        <button onClick={() => setView("designer")} style={{ ...S.btn("primary"), fontSize: 14 }}>+ NEW PROGRAM</button>
+      </div>
+      {loading ? (
+        <div style={{ textAlign: "center", padding: "60px 0", color: C.textMuted, fontFamily: F.display }}>LOADING...</div>
+      ) : programs.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "60px 0" }}>
+          <div style={{ fontSize: 48, fontFamily: F.display, color: C.textDim, marginBottom: 12 }}>0</div>
+          <div style={{ fontFamily: F.body, color: C.textMuted, fontSize: 13 }}>No programs yet. Click New Program to build one.</div>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+          {programs.map(program => {
+            const assignedClient = clients.find(c => c.id === program.assignedClientId);
+            const totalExercises = (program.days||[]).reduce((s,d)=>s+(d.blocks||[]).reduce((s2,b)=>s2+(b.exercises?.length||0),0),0)
+              || (program.blocks||[]).reduce((s,b)=>s+(b.exercises?.length||0),0);
+            return (
+              <div key={program.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px", display: "flex", flexDirection: "column", gap: 10 }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = C.accent + "44"}
+                onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
+                <div style={{ fontSize: 22, fontFamily: F.display }}>{program.name}</div>
+                <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>
+                  {program.weeks} weeks · {(program.days||program.blocks||[]).length} {program.days?"days":"blocks"} · {totalExercises} exercises
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {assignedClient && <span style={S.pill(C.accentGreen)}>{assignedClient.name || assignedClient.email}</span>}
+                </div>
+                {/* Action buttons */}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto", paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
+                  <button onClick={() => { setSelectedProgram(program); setView("editor"); }}
+                    style={{ ...S.btn("primary"), fontSize: 12, padding: "6px 12px", flex: 1 }}>EDIT</button>
+                  <button onClick={() => { setSelectedProgram(program); setView("summaries"); }}
+                    style={{ ...S.btn("blue"), fontSize: 12, padding: "6px 12px", flex: 1 }}>SUMMARIES</button>
+                  <button onClick={() => duplicateProgram(program)}
+                    style={{ ...S.btn("ghost"), fontSize: 12, padding: "6px 12px", flex: 1 }}>DUPLICATE</button>
+                  <button onClick={() => deleteProgram(program.id)}
+                    style={{ ...S.btn("danger"), fontSize: 12, padding: "6px 10px" }}>✕</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Progress Tab ─────────────────────────────────────────────────────────────
+function ProgressTab({ clients, workoutLogs, clientUserData={}, clientWeightLogs={}, selectedClientId, onSelectClient, viewLog, onViewLog }) {
+  const [selectedExercise, setSelectedExercise] = useState("");
+  const [filterClient,     setFilterClient]     = useState(selectedClientId || "");
+  const [detailedLog,      setDetailedLog]      = useState(viewLog || null);
+  const [progressSubTab,   setProgressSubTab]   = useState("analytics");
+
+  useEffect(() => { if (viewLog) setDetailedLog(viewLog); }, [viewLog]);
+  useEffect(() => { if (selectedClientId) setFilterClient(selectedClientId); }, [selectedClientId]);
+
+  const resolveUserId = (val) => {
+    if (!val) return null;
+    const c = clients.find(c => c.id === val || c.userId === val);
+    return c?.userId || val;
+  };
+
+  const clientLogs = filterClient
+    ? workoutLogs.filter(l => l.userId === resolveUserId(filterClient))
+    : workoutLogs;
+
+  const selectedClient = clients.find(c => c.id === filterClient || c.userId === filterClient);
+  const allExercises   = [...new Set(clientLogs.flatMap(l => l.exercises?.map(e => e.name) || []))];
+
+  const exerciseHistory = clientLogs
+    .filter(l => l.exercises?.some(e => e.name === selectedExercise))
+    .map(l => {
+      const ex = l.exercises.find(e => e.name === selectedExercise);
+      const done = ex?.sets?.filter(s => s.completed) || [];
+      const top  = done.reduce((b, s) => parseFloat(s.weight || 0) > parseFloat(b?.weight || 0) ? s : b, null);
+      return {
+        logId: l.id,
+        date: l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0),
+        workoutName: l.workoutName,
+        topWeight: parseFloat(top?.weight) || 0,
+        topReps: top?.reps || 0,
+        completedSets: done.length,
+      };
+    })
+    .sort((a, b) => a.date - b.date);
+
+  const maxWeight = exerciseHistory.length > 0 ? Math.max(...exerciseHistory.map(d => d.topWeight)) : 0;
+
+  // ── Detailed log view ──
+  if (detailedLog) {
+    const log    = workoutLogs.find(l => l.id === detailedLog);
+    if (!log) { setDetailedLog(null); return null; }
+    const client = clients.find(c => c.userId === log.userId || c.id === log.userId);
+    return (
+      <div>
+        <button onClick={() => { setDetailedLog(null); onViewLog(null); }}
+          style={{ ...S.btn("ghost"), marginBottom: 20, fontSize: 13 }}>← BACK</button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+          <div>
+            <div style={{ fontSize: 32, fontFamily: F.display }}>{log.workoutName}</div>
+            <div style={{ fontSize: 12, fontFamily: F.body, color: C.accentBlue, marginTop: 2 }}>
+              {client?.name || client?.email || log.userId?.slice(0, 20)}
+            </div>
+            <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, marginTop: 2 }}>
+              {fmtDateTime(log.completedAt)}{log.duration ? ` · ${Math.floor(log.duration / 60)} min` : ""}
+            </div>
+          </div>
+          {log.rating && (
+            <div style={{ fontSize: 48, fontFamily: F.display, color: C.accent }}>
+              {log.rating}<span style={{ fontSize: 20, color: C.textMuted }}>★</span>
+            </div>
+          )}
+        </div>
+        {log.notes && (
+          <div style={{ ...S.card, fontFamily: F.body, fontSize: 13, color: C.textMuted, fontStyle: "italic", marginBottom: 16 }}>
+            "{log.notes}"
+          </div>
+        )}
+        {log.exercises?.map((ex, i) => (
+          <div key={i} style={S.card}>
+            <div style={{ fontSize: 20, fontFamily: F.display, marginBottom: 12 }}>{ex.name}</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: F.body, fontSize: 13 }}>
+              <thead>
+                <tr>
+                  {["SET","WEIGHT","REPS","STATUS"].map(h => (
+                    <th key={h} style={{ textAlign: "left", color: C.textMuted, fontWeight: 700,
+                      letterSpacing: "0.1em", paddingBottom: 8, fontSize: 10 }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ex.sets?.map((s, si) => (
+                  <tr key={si} style={{ borderTop: `1px solid ${C.border}` }}>
+                    <td style={{ padding: "8px 0", fontFamily: F.display, fontSize: 18 }}>{s.setNumber}</td>
+                    <td style={{ padding: "8px 0", color: s.completed ? C.text : C.textMuted }}>
+                      {s.weight ? `${s.weight} lbs` : "–"}
+                    </td>
+                    <td style={{ padding: "8px 0", color: s.completed ? C.text : C.textMuted }}>{s.reps || "–"}</td>
+                    <td style={{ padding: "8px 0" }}>
+                      <span style={{ color: s.completed ? C.accentGreen : C.textDim }}>
+                        {s.completed ? "✓ Done" : "–"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // ── Main progress view ──
+  return (
+    <div>
+      {/* Header + client selector */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 16 }}>
+        <div>
+          <div style={S.sectionTitle}>PROGRESS</div>
+          <div style={S.sectionSub}>
+            {selectedClient ? (selectedClient.name || selectedClient.email)?.toUpperCase() : "ALL CLIENTS"}
+          </div>
+        </div>
+        <select value={filterClient}
+          onChange={e => { setFilterClient(e.target.value); onSelectClient(e.target.value || null); }}
+          style={{ ...S.input, width: "auto", minWidth: 200, fontFamily: F.body, fontSize: 13 }}>
+          <option value="">All Clients</option>
+          {clients.map(c => (
+            <option key={c.id} value={c.userId || c.id}>{c.name || c.email}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Sub-tabs — only when a client is selected */}
+      {filterClient && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+          {[["analytics","📈 ANALYTICS"],["habits","🔥 HABITS"],["perf","🎯 GOALS"],["history","📋 HISTORY"]].map(([id, label]) => (
+            <button key={id} onClick={() => setProgressSubTab(id)}
+              style={{ ...S.btn(progressSubTab === id ? "primary" : "ghost"), fontSize: 12, padding: "7px 14px" }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Analytics */}
+      {filterClient && progressSubTab === "analytics" && (() => {
+        const client = clients.find(c => c.id === filterClient || c.userId === filterClient);
+        if (!client) return null;
+        return (
+          <ClientAnalytics
+            client={client}
+            workoutLogs={workoutLogs}
+            weightLog={clientWeightLogs[client.userId] || []}
+            userData={clientUserData[client.userId]}
+          />
+        );
+      })()}
+
+      {/* Habits */}
+      {filterClient && progressSubTab === "habits" && (() => {
+        const client = clients.find(c => c.id === filterClient || c.userId === filterClient);
+        if (!client) return null;
+        return <HabitAssignment client={client} clientUserData={clientUserData} onClose={null} />;
+      })()}
+
+      {/* Perf goals */}
+      {filterClient && progressSubTab === "perf" && (() => {
+        const client = clients.find(c => c.id === filterClient || c.userId === filterClient);
+        if (!client) return null;
+        return (
+          <PerfGoalAssignment
+            client={client}
+            workoutLogs={workoutLogs}
+            clientUserData={clientUserData}
+            onClose={null}
+          />
+        );
+      })()}
+
+      {/* History / exercise tracker — default view or explicit history tab */}
+      {(!filterClient || progressSubTab === "history") && (
+        <>
+          {/* Stats row */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 20 }}>
+            <StatCard label="Total Sessions" value={clientLogs.length} color={C.accent} />
+            <StatCard label="Exercises Tracked" value={allExercises.length} color={C.accentBlue} />
+            <StatCard label="This Month" value={clientLogs.filter(l => {
+              const d = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
+              return (Date.now() - d.getTime()) < 30 * 24 * 60 * 60 * 1000;
+            }).length} color={C.accentGreen} sub="workouts" />
+          </div>
+
+          {/* Client data panel */}
+          {filterClient && (() => {
+            const uid      = resolveUserId(filterClient);
+            const userData = uid ? clientUserData[uid] : null;
+            const wl       = uid ? clientWeightLogs[uid] : null;
+            if (!userData && !wl?.length) return null;
+            const latestWeight = wl?.[0]?.weight;
+            const goalWeight   = userData?.profile?.goalWeight;
+            const todayKey     = new Date().toISOString().slice(0, 10);
+            const wb           = userData?.wellbeing?.[todayKey] || {};
+            const goals        = (userData?.goals || []).filter(g => g.selected);
+            const perfGoals    = (userData?.perfGoals || []).filter(g => g.exercise);
+            const profile      = userData?.profile || {};
+            return (
+              <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12,
+                padding: "16px 20px", marginBottom: 20 }}>
+                <div style={{ fontSize: 14, fontFamily: F.display, letterSpacing: "0.08em",
+                  marginBottom: 14, color: C.textMuted }}>CLIENT DATA</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 14 }}>
+                  {profile.height && (
+                    <div style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.12em" }}>HEIGHT</div>
+                      <div style={{ fontSize: 18, fontFamily: F.display, color: C.text, marginTop: 2 }}>{profile.height}</div>
+                    </div>
+                  )}
+                  {profile.age && (
+                    <div style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.12em" }}>AGE</div>
+                      <div style={{ fontSize: 18, fontFamily: F.display, color: C.text, marginTop: 2 }}>{profile.age}</div>
+                    </div>
+                  )}
+                  {latestWeight && (
+                    <div style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.12em" }}>WEIGHT</div>
+                      <div style={{ fontSize: 18, fontFamily: F.display, color: C.accent, marginTop: 2 }}>{latestWeight} lbs</div>
+                    </div>
+                  )}
+                  {goalWeight && (
+                    <div style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.12em" }}>GOAL WT</div>
+                      <div style={{ fontSize: 18, fontFamily: F.display, color: C.accentBlue, marginTop: 2 }}>{goalWeight} lbs</div>
+                    </div>
+                  )}
+                </div>
+                {Object.keys(wb).length > 0 && (
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700,
+                      letterSpacing: "0.12em", marginBottom: 8 }}>TODAY'S CHECK-IN</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {[["energy","⚡"],["sleep","😴"],["soreness","💪"],["stress","🧠"]].map(([k, icon]) =>
+                        wb[k] ? (
+                          <div key={k} style={{ flex: 1, textAlign: "center", background: C.surface,
+                            borderRadius: 8, padding: "8px 4px" }}>
+                            <div style={{ fontSize: 16 }}>{icon}</div>
+                            <div style={{ fontSize: 16, fontFamily: F.display, color: C.accent }}>{wb[k]}</div>
+                            <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, letterSpacing: "0.1em" }}>
+                              {k.toUpperCase()}
+                            </div>
+                          </div>
+                        ) : null
+                      )}
+                    </div>
+                  </div>
+                )}
+                {goals.length > 0 && (
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700,
+                      letterSpacing: "0.12em", marginBottom: 6 }}>CLIENT GOALS</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {goals.map((g, i) => (
+                        <span key={i} style={{ fontSize: 11, fontFamily: F.body, background: C.accentBlue + "20",
+                          color: C.accentBlue, border: `1px solid ${C.accentBlue}33`, borderRadius: 20, padding: "3px 10px" }}>
+                          {g.name}{g.deadline ? ` · ${new Date(g.deadline).toLocaleDateString("en-US", { month: "short", year: "numeric" })}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {perfGoals.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700,
+                      letterSpacing: "0.12em", marginBottom: 6 }}>PERFORMANCE GOALS</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {perfGoals.map((g, i) => (
+                        <span key={i} style={{ fontSize: 11, fontFamily: F.body, background: C.accent + "20",
+                          color: C.accent, border: `1px solid ${C.accent}33`, borderRadius: 20, padding: "3px 10px" }}>
+                          {g.exercise} → {g.goalWeight} lbs
+                          {g.deadline ? ` · ${new Date(g.deadline).toLocaleDateString("en-US", { month: "short", year: "numeric" })}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {wl?.length > 0 && (
+                  <div style={{ marginTop: 12, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+                    <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, fontWeight: 700,
+                      letterSpacing: "0.12em", marginBottom: 8 }}>WEIGHT LOG</div>
+                    <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
+                      {wl.slice(0, 8).map((e, i) => (
+                        <div key={i} style={{ flexShrink: 0, textAlign: "center" }}>
+                          {e.photoUrls?.[0] && (
+                            <img src={e.photoUrls[0]} alt="" style={{ width: 44, height: 44,
+                              borderRadius: 8, objectFit: "cover", marginBottom: 4 }} />
+                          )}
+                          <div style={{ fontSize: 13, fontFamily: F.display, color: i === 0 ? C.accent : C.text }}>
+                            {e.weight} lbs
+                          </div>
+                          <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted }}>{e.date}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Exercise tracker */}
+          <div style={{ marginBottom: 20 }}>
+            <label style={S.label}>EXERCISE PROGRESS TRACKER</label>
+            <select value={selectedExercise} onChange={e => setSelectedExercise(e.target.value)}
+              style={{ ...S.input, fontFamily: F.body }}>
+              <option value="">— Select an exercise to track —</option>
+              {allExercises.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </div>
+
+          {selectedExercise && exerciseHistory.length > 0 && (
+            <>
+              <div style={{ ...S.card, border: `1px solid ${C.accent}44`, marginBottom: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 16 }}>
+                  <div>
+                    <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, fontWeight: 700, letterSpacing: "0.15em" }}>
+                      BEST — {selectedExercise.toUpperCase()}
+                    </div>
+                    <div style={{ fontSize: 56, fontFamily: F.display, color: C.accent, lineHeight: 1, marginTop: 4 }}>
+                      {maxWeight > 0 ? maxWeight : "–"}{" "}
+                      <span style={{ fontSize: 24, color: C.textMuted }}>LBS</span>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>SESSIONS</div>
+                    <div style={{ fontSize: 40, fontFamily: F.display, color: C.accentBlue }}>
+                      {exerciseHistory.length}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {exerciseHistory.slice(-8).map((entry, i, arr) => {
+                    const pct = maxWeight > 0 ? (entry.topWeight / maxWeight) * 100 : 0;
+                    const isLatest = i === arr.length - 1;
+                    return (
+                      <div key={i} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, minWidth: 55 }}>
+                          {entry.date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                        </div>
+                        <div style={{ flex: 1, height: 6, background: C.surface, borderRadius: 3, overflow: "hidden" }}>
+                          <div style={{ height: "100%", borderRadius: 3,
+                            background: isLatest ? C.accent : C.accentBlue + "88",
+                            width: `${pct}%`, transition: "width 0.5s ease" }} />
+                        </div>
+                        <div style={{ fontSize: 13, fontFamily: F.display,
+                          color: isLatest ? C.accent : C.text, minWidth: 65, textAlign: "right" }}>
+                          {entry.topWeight > 0 ? `${entry.topWeight}lbs` : "–"}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={S.card}>
+                <div style={{ fontSize: 16, fontFamily: F.display, marginBottom: 12 }}>SESSION BREAKDOWN</div>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: F.body, fontSize: 12 }}>
+                  <thead>
+                    <tr>
+                      {["DATE","WORKOUT","TOP WEIGHT","REPS","SETS DONE",""].map(h => (
+                        <th key={h} style={{ textAlign: "left", color: C.textMuted, fontWeight: 700,
+                          letterSpacing: "0.1em", paddingBottom: 10, fontSize: 10,
+                          borderBottom: `1px solid ${C.border}` }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {exerciseHistory.slice().reverse().map((entry, i) => (
+                      <tr key={i} style={{ borderTop: `1px solid ${C.border}` }}>
+                        <td style={{ padding: "10px 0", color: C.textMuted }}>
+                          {entry.date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" })}
+                        </td>
+                        <td style={{ padding: "10px 0", fontFamily: F.display, fontSize: 14 }}>{entry.workoutName}</td>
+                        <td style={{ padding: "10px 0", fontFamily: F.display, fontSize: 16,
+                          color: i === 0 ? C.accent : C.text }}>
+                          {entry.topWeight > 0 ? entry.topWeight : "–"}{" "}
+                          <span style={{ fontSize: 10, color: C.textMuted }}>lbs</span>
+                        </td>
+                        <td style={{ padding: "10px 0", color: C.textMuted }}>{entry.topReps || "–"}</td>
+                        <td style={{ padding: "10px 0", color: C.accentGreen }}>{entry.completedSets}</td>
+                        <td style={{ padding: "10px 0" }}>
+                          <button onClick={() => setDetailedLog(entry.logId)}
+                            style={{ background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6,
+                              padding: "4px 10px", color: C.textMuted, cursor: "pointer",
+                              fontSize: 11, fontFamily: F.body }}>VIEW</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {/* All workouts list */}
+          {!selectedExercise && (
+            <>
+              <div style={{ fontSize: 18, fontFamily: F.display, marginBottom: 12 }}>ALL WORKOUTS</div>
+              {clientLogs.length === 0 ? (
+                <div style={{ textAlign: "center", padding: "48px 0", color: C.textMuted,
+                  fontFamily: F.body, fontSize: 13 }}>No workout history yet</div>
+              ) : clientLogs.slice(0, 30).map((log, i) => {
+                const client = clients.find(c => c.userId === log.userId || c.id === log.userId);
+                return (
+                  <div key={log.id || i} onClick={() => setDetailedLog(log.id)}
+                    style={{ ...S.card, cursor: "pointer", display: "flex",
+                      justifyContent: "space-between", alignItems: "center" }}
+                    onMouseEnter={e => e.currentTarget.style.borderColor = C.borderLight}
+                    onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
+                  >
+                    <div>
+                      <div style={{ fontSize: 16, fontFamily: F.display }}>{log.workoutName}</div>
+                      <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentBlue, marginTop: 1 }}>
+                        {client?.name || client?.email || "Unknown client"}
+                      </div>
+                      <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, marginTop: 1 }}>
+                        {fmtDate(log.completedAt)}
+                        {log.duration ? ` · ${Math.floor(log.duration / 60)}min` : ""}
+                        {log.exercises ? ` · ${log.exercises.length} exercises` : ""}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      {log.rating && (
+                        <div style={{ fontFamily: F.display, fontSize: 18, color: C.accent }}>{log.rating}★</div>
+                      )}
+                      <div style={{ color: C.textDim, fontSize: 20 }}>›</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── Trainer Tab (In-Person Coaching) ─────────────────────────────────────────
+function TrainerTab({ clients, workoutLogs }) {
+  const [programs, setPrograms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [clientProgram, setClientProgram] = useState(null);
+  const [activeDay, setActiveDay] = useState(0);
+  const [sessionActive, setSessionActive] = useState(false);
+  const [sessionLog, setSessionLog] = useState({});
+  const [sessionStartTime, setSessionStartTime] = useState(null);
+  const [restTimer, setRestTimer] = useState(null);
+  const [restTimeLeft, setRestTimeLeft] = useState(0);
+  const [expandedEx, setExpandedEx] = useState(new Set());
+  const [sessionSaved, setSessionSaved] = useState(false);
+  const [exerciseNotes, setExerciseNotes] = useState({});
+  const [customRestTimes, setCustomRestTimes] = useState({});
+  const [now, setNow] = useState(Date.now());
+  const restInterval = useRef(null);
+  const tickRef = useRef(null);
+
+  useEffect(() => {
+    getDocs(collection(db, "programs")).then(snap => {
+      setPrograms(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, []);
+
+  // Elapsed time ticker
+  useEffect(() => {
+    if (sessionActive) {
+      tickRef.current = setInterval(() => setNow(Date.now()), 1000);
+      return () => clearInterval(tickRef.current);
+    }
+  }, [sessionActive]);
+
+  // Rest timer countdown
+  useEffect(() => {
+    if (restTimer && restTimeLeft > 0) {
+      restInterval.current = setInterval(() => {
+        setRestTimeLeft(prev => {
+          if (prev <= 1) { clearInterval(restInterval.current); setRestTimer(null); return 0; }
+          return prev - 1;
+        });
+      }, 1000);
+      return () => clearInterval(restInterval.current);
+    }
+  }, [restTimer]);
+
+  const selectClient = (client) => {
+    setSelectedClient(client);
+    const prog = programs.find(p => p.assignedClientId === client.id);
+    setClientProgram(prog || null);
+    setActiveDay(0);
+    setSessionActive(false);
+    setSessionLog({});
+    setSessionSaved(false);
+  };
+
+  const getLastWeight = (exerciseName) => {
+    const clientId = selectedClient?.userId || selectedClient?.id;
+    const clientLogsSorted = workoutLogs
+      .filter(l => l.userId === clientId)
+      .sort((a, b) => {
+        const da = a.completedAt?.toDate ? a.completedAt.toDate() : new Date(a.completedAt || 0);
+        const db2 = b.completedAt?.toDate ? b.completedAt.toDate() : new Date(b.completedAt || 0);
+        return db2 - da;
+      });
+    for (const log of clientLogsSorted) {
+      if (!log.exercises) continue;
+      for (const ex of log.exercises) {
+        if (ex.name === exerciseName && ex.sets) {
+          const lastSet = [...ex.sets].reverse().find(s => s.completed && parseFloat(s.weight) > 0);
+          if (lastSet) return lastSet.weight;
+        }
+      }
+    }
+    return null;
+  };
+
+  const startSession = () => {
+    if (!clientProgram) return;
+    const days = clientProgram.days || [];
+    const day = days[activeDay];
+    if (!day) return;
+    const log = {};
+    (day.blocks || []).forEach((block, bi) => {
+      (block.exercises || []).forEach((ex, ei) => {
+        const key = `${bi}-${ei}`;
+        const setsArr = Array.isArray(ex.sets) ? ex.sets : [];
+        const numSets = setsArr.length > 0 ? setsArr.length : (typeof ex.sets === "number" ? ex.sets : 3);
+        log[key] = {
+          sets: Array.from({ length: numSets }, () => ({ weight: "", reps: "", completed: false })),
+        };
+      });
+    });
+    setSessionLog(log);
+    setSessionStartTime(new Date());
+    setSessionActive(true);
+    setSessionSaved(false);
+    setNow(Date.now());
+  };
+
+  const toggleSet = (key, si) => {
+    setSessionLog(prev => {
+      const updated = JSON.parse(JSON.stringify(prev));
+      updated[key].sets[si].completed = !updated[key].sets[si].completed;
+      return updated;
+    });
+  };
+
+  const updateSetField = (key, si, field, value) => {
+    setSessionLog(prev => {
+      const updated = JSON.parse(JSON.stringify(prev));
+      updated[key].sets[si][field] = value;
+      return updated;
+    });
+  };
+
+  const addSet = (key) => {
+    setSessionLog(prev => {
+      const updated = JSON.parse(JSON.stringify(prev));
+      updated[key].sets.push({ weight: "", reps: "", completed: false });
+      return updated;
+    });
+  };
+
+  const startRest = (seconds) => {
+    clearInterval(restInterval.current);
+    setRestTimeLeft(seconds || 60);
+    setRestTimer(Date.now());
+  };
+
+  const fmtTimer = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  const completedSetsCount = Object.values(sessionLog).reduce((a, ex) => a + ex.sets.filter(s => s.completed).length, 0);
+  const totalSetsCount = Object.values(sessionLog).reduce((a, ex) => a + ex.sets.length, 0);
+  const elapsedMin = sessionStartTime ? Math.floor((now - sessionStartTime) / 60000) : 0;
+  const elapsedSec = sessionStartTime ? Math.floor((now - sessionStartTime) / 1000) : 0;
+  const elapsedDisplay = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
+
+  const saveSession = async () => {
+    if (!selectedClient || !clientProgram) return;
+    const day = (clientProgram.days || [])[activeDay];
+    if (!day) return;
+    const exercises = [];
+    (day.blocks || []).forEach((block, bi) => {
+      (block.exercises || []).forEach((ex, ei) => {
+        const key = `${bi}-${ei}`;
+        const exLog = sessionLog[key];
+        if (exLog) {
+          const noteKey = `${bi}-${ei}`;
+          exercises.push({
+            name: ex.name,
+            blockLabel: block.label || String.fromCharCode(65 + bi),
+            sets: exLog.sets,
+            notes: exerciseNotes[noteKey] || "",
+          });
+        }
+      });
+    });
+    const logDoc = {
+      userId: selectedClient.userId || selectedClient.id,
+      programId: clientProgram.id,
+      programName: clientProgram.name,
+      workoutName: day.name || `Day ${activeDay + 1}`,
+      dayIndex: activeDay,
+      exercises,
+      completedAt: serverTimestamp(),
+      startedAt: sessionStartTime.toISOString(),
+      duration: Math.floor((Date.now() - sessionStartTime) / 1000),
+      loggedBy: "coach",
+    };
+    try {
+      await addDoc(collection(db, "workoutLogs"), logDoc);
+      setSessionSaved(true);
+    } catch (err) {
+      console.error("Save session error:", err);
+    }
+  };
+
+  // ── Client Selection ──
+  if (!selectedClient) {
+    return (
+      <div>
+        <div style={{ marginBottom: 24 }}>
+          <div style={S.sectionTitle}>TRAIN</div>
+          <div style={S.sectionSub}>SELECT A CLIENT FOR AN IN-PERSON SESSION</div>
+        </div>
+        {loading ? (
+          <div style={{ textAlign: "center", padding: "60px 0", color: C.textMuted, fontFamily: F.display }}>LOADING...</div>
+        ) : clients.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "60px 0" }}>
+            <div style={{ fontSize: 48, fontFamily: F.display, color: C.textDim }}>0</div>
+            <div style={{ fontFamily: F.body, color: C.textMuted, fontSize: 13 }}>No clients yet. Add clients from the Clients tab.</div>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 14 }}>
+            {clients.map(c => {
+              const prog = programs.find(p => p.assignedClientId === c.id);
+              const lastLog = workoutLogs.find(l => l.userId === (c.userId || c.id));
+              return (
+                <div key={c.id} onClick={() => selectClient(c)}
+                  style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: 20, cursor: "pointer", transition: "all 0.2s" }}
+                  onMouseEnter={e => e.currentTarget.style.borderColor = C.accent + "66"}
+                  onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                    <div style={{ width: 44, height: 44, borderRadius: "50%", background: C.accent + "22", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontFamily: F.display, color: C.accent, overflow: "hidden" }}>
+                      {c.photoUrl ? <img src={c.photoUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (c.name || "?")[0].toUpperCase()}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 18, fontFamily: F.display }}>{(c.name || "Unknown").toUpperCase()}</div>
+                      <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>{c.email}</div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 11, fontFamily: F.body, color: prog ? C.accentGreen : C.textDim }}>
+                    {prog ? `◆ ${prog.name}` : "No program assigned"}
+                  </div>
+                  {lastLog && <div style={{ fontSize: 10, fontFamily: F.body, color: C.textDim, marginTop: 4 }}>Last: {fmtDate(lastLog.completedAt)}</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── No Program Assigned ──
+  if (!clientProgram) {
+    return (
+      <div>
+        <button onClick={() => setSelectedClient(null)} style={{ ...S.btn("ghost"), fontSize: 12, padding: "6px 14px", marginBottom: 20 }}>← BACK</button>
+        <div style={{ textAlign: "center", padding: "60px 0" }}>
+          <div style={{ fontSize: 48, fontFamily: F.display, color: C.textDim }}>—</div>
+          <div style={{ fontFamily: F.display, fontSize: 22, marginTop: 12 }}>NO PROGRAM ASSIGNED</div>
+          <div style={{ fontFamily: F.body, color: C.textMuted, fontSize: 13, marginTop: 8 }}>
+            Assign a program to {selectedClient.name || "this client"} from the Programs tab first.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const days = clientProgram.days || [];
+  const day = days[activeDay];
+
+  // ── Active Session (Logging Sets) ──
+  if (sessionActive && day) {
+    return (
+      <div>
+        {/* Live header */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 10, height: 10, borderRadius: "50%", background: C.accentGreen, animation: "pulse 2s infinite" }} />
+            <span style={{ fontSize: 32, fontFamily: F.display, color: C.accentGreen }}>LIVE</span>
+            <span style={{ fontSize: 24, fontFamily: F.display }}>{(selectedClient.name || "").toUpperCase()}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 20, fontFamily: F.body, fontSize: 12, color: C.textMuted }}>
+            <span style={{ fontSize: 28, fontFamily: F.display, color: C.text, letterSpacing: "0.05em" }}>⏱ {elapsedDisplay}</span>
+            <span style={{ color: C.accent, fontFamily: F.display, fontSize: 18 }}>{completedSetsCount}/{totalSetsCount} <span style={{ fontSize: 10, color: C.textMuted }}>SETS</span></span>
+          </div>
+        </div>
+        <div style={{ fontFamily: F.body, fontSize: 11, color: C.textDim, marginBottom: 16, letterSpacing: "0.1em" }}>
+          {clientProgram.name.toUpperCase()} → {(day.name || `DAY ${activeDay + 1}`).toUpperCase()}
+        </div>
+
+        {/* Rest Timer */}
+        {restTimer && (
+          <div style={{ background: C.accent + "15", border: `1px solid ${C.accent}33`, borderRadius: 10, padding: "12px 20px", marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontFamily: F.display, fontSize: 14, color: C.accent, letterSpacing: "0.1em" }}>REST TIMER</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <span style={{ fontSize: 32, fontFamily: F.display, color: restTimeLeft <= 10 ? C.accentRed : C.text }}>{fmtTimer(restTimeLeft)}</span>
+              <button onClick={() => { clearInterval(restInterval.current); setRestTimer(null); setRestTimeLeft(0); }} style={{ ...S.btn("ghost"), fontSize: 11, padding: "4px 10px" }}>✕</button>
+            </div>
+          </div>
+        )}
+        {!restTimer && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
+            <span style={{ fontFamily: F.display, fontSize: 12, color: C.textMuted, letterSpacing: "0.1em" }}>QUICK REST:</span>
+            {[30, 60, 90, 120].map(sec => (
+              <button key={sec} onClick={() => startRest(sec)} style={{ ...S.btn("ghost"), fontSize: 12, padding: "6px 12px" }}>{sec}s</button>
+            ))}
+            <input
+              type="number" placeholder="Custom" min="5" max="600"
+              style={{ ...S.input, width: 90, padding: "6px 10px", fontSize: 12, fontFamily: F.body }}
+              onKeyDown={e => { if (e.key === "Enter" && e.target.value) { const v = parseInt(e.target.value); if (v > 0) startRest(v); e.target.value = ""; } }}
+            />
+          </div>
+        )}
+
+        {/* Warm-Up */}
+        {(day.warmup || day.warmUp) && (
+          <div style={{ marginBottom: 20, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
+            <div style={{ fontSize: 12, fontFamily: F.display, color: C.accentOrange || "#FF8C00", letterSpacing: "0.15em", marginBottom: 10 }}>
+              WARM-UP
+            </div>
+            {(Array.isArray(day.warmup || day.warmUp) ? (day.warmup || day.warmUp) : [day.warmup || day.warmUp]).map((item, wi) => (
+              <div key={wi} style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginBottom: 4, paddingLeft: 8, borderLeft: `2px solid ${C.accentOrange || "#FF8C00"}33` }}>
+                {typeof item === "string" ? item : (item.name || item.exercise || "Warm-up exercise")}{item.duration ? ` · ${item.duration}` : ""}{item.notes ? ` — ${item.notes}` : ""}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Exercise Blocks */}
+        {(day.blocks || []).map((block, bi) => (
+          <div key={bi} style={{ marginBottom: 20 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <div style={{ fontSize: 12, fontFamily: F.display, color: C.accent, letterSpacing: "0.15em" }}>
+                BLOCK {String.fromCharCode(65 + bi)}{block.label ? ` — ${block.label.toUpperCase()}` : ""}
+              </div>
+              <button onClick={() => {
+                const keys = (block.exercises || []).map((_, ei) => `${bi}-${ei}`);
+                setExpandedEx(prev => {
+                  const next = new Set(prev);
+                  const allOpen = keys.every(k => next.has(k));
+                  if (allOpen) keys.forEach(k => next.delete(k));
+                  else keys.forEach(k => next.add(k));
+                  return next;
+                });
+              }} style={{ ...S.btn("ghost"), fontSize: 10, padding: "4px 10px" }}>
+                {(block.exercises || []).every((_, ei) => expandedEx.has(`${bi}-${ei}`)) ? "COLLAPSE ALL" : "EXPAND ALL"}
+              </button>
+            </div>
+            {(block.exercises || []).map((ex, ei) => {
+              const key = `${bi}-${ei}`;
+              const exLog = sessionLog[key];
+              if (!exLog) return null;
+              const allDone = exLog.sets.every(s => s.completed);
+              const isExpanded = expandedEx.has(key);
+              const lastWeight = getLastWeight(ex.name);
+
+              return (
+                <div key={key} style={{ background: allDone ? C.accentGreen + "08" : C.card, border: `1px solid ${allDone ? C.accentGreen + "44" : C.border}`, borderRadius: 10, marginBottom: 8, overflow: "hidden", transition: "all 0.2s" }}>
+                  {/* Exercise Header */}
+                  <div onClick={() => setExpandedEx(prev => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; })}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px", cursor: "pointer" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div style={{ width: 28, height: 28, borderRadius: "50%", background: allDone ? C.accentGreen : C.surface, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontFamily: F.display, color: allDone ? "#000" : C.textMuted }}>
+                        {allDone ? "✓" : `${String.fromCharCode(65 + bi)}${ei + 1}`}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 18, fontFamily: F.display, letterSpacing: "0.03em", fontWeight: 700 }}>{(ex.name || "UNNAMED").toUpperCase()}</div>
+                        <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, marginTop: 2 }}>
+                          {exLog.sets.filter(s => s.completed).length}/{exLog.sets.length} sets{lastWeight ? ` · Last: ${lastWeight} lbs` : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <span style={{ color: C.textDim, fontSize: 14 }}>{isExpanded ? "▾" : "▸"}</span>
+                  </div>
+
+                  {/* Expanded Logger */}
+                  {isExpanded && (
+                    <div style={{ padding: "0 18px 16px", borderTop: `1px solid ${C.border}` }}>
+                      {ex.coachNotes && (
+                        <div style={{ fontSize: 12, fontFamily: F.body, color: C.accent, padding: "10px 0 8px", fontStyle: "italic", borderBottom: `1px solid ${C.border}`, marginBottom: 10 }}>
+                          {ex.coachNotes}
+                        </div>
+                      )}
+                      {/* Prescribed */}
+                      <div style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginBottom: 10, letterSpacing: "0.05em" }}>
+                        PRESCRIBED: {Array.isArray(ex.sets) ? ex.sets.map((s, si) => {
+                          const parts = [`${s.reps || "?"}${s.weight ? " \u00d7 " + s.weight : ""}`];
+                          if (s.tempo) parts.push("Tempo: " + s.tempo);
+                          if (s.rpe) parts.push("RPE: " + s.rpe);
+                          if (s.rir) parts.push("RIR: " + s.rir);
+                          if (s.rest) parts.push("Rest: " + s.rest + "s");
+                          if (s.notes) parts.push(s.notes);
+                          return parts.join(" \u00b7 ");
+                        }).join(" | ") : `${ex.sets || 3} sets`}
+                        {ex.tempo && <span> · Tempo: {ex.tempo}</span>}
+                        {ex.rpe && <span> · RPE: {ex.rpe}</span>}
+                        {ex.rir && <span> · RIR: {ex.rir}</span>}
+                      </div>
+                      {/* Set Grid */}
+                      <div style={{ display: "grid", gridTemplateColumns: "36px 1fr 1fr 44px 44px", gap: "6px 8px", alignItems: "center", fontSize: 12, fontFamily: F.body, marginBottom: 10 }}>
+                        <div style={{ color: C.textDim, fontWeight: 700, fontSize: 10, letterSpacing: "0.1em" }}>SET</div>
+                        <div style={{ color: C.textDim, fontWeight: 700, fontSize: 10, letterSpacing: "0.1em" }}>WEIGHT</div>
+                        <div style={{ color: C.textDim, fontWeight: 700, fontSize: 10, letterSpacing: "0.1em" }}>REPS</div>
+                        <div style={{ color: C.textDim, fontWeight: 700, fontSize: 10, letterSpacing: "0.1em", textAlign: "center" }}>✓</div>
+                        <div style={{ color: C.textDim, fontWeight: 700, fontSize: 10, letterSpacing: "0.1em", textAlign: "center" }}>REST</div>
+                        {exLog.sets.map((s, si) => (
+                          <React.Fragment key={si}>
+                            <div style={{ fontSize: 14, fontFamily: F.display, color: s.completed ? C.accentGreen : C.textMuted }}>{si + 1}</div>
+                            <input value={s.weight} onChange={e => updateSetField(key, si, "weight", e.target.value)}
+                              placeholder={Array.isArray(ex.sets) && ex.sets[si]?.weight || "lbs"}
+                              style={{ ...S.input, padding: "8px 10px", fontSize: 14, fontFamily: F.display, background: C.surface }} />
+                            <input value={s.reps} onChange={e => updateSetField(key, si, "reps", e.target.value)}
+                              placeholder={Array.isArray(ex.sets) && ex.sets[si]?.reps || "reps"}
+                              style={{ ...S.input, padding: "8px 10px", fontSize: 14, fontFamily: F.display, background: C.surface }} />
+                            <div style={{ textAlign: "center" }}>
+                              <button onClick={() => toggleSet(key, si)}
+                                style={{ width: 32, height: 32, borderRadius: "50%", border: `2px solid ${s.completed ? C.accentGreen : C.border}`, background: s.completed ? C.accentGreen : "transparent", cursor: "pointer", color: s.completed ? "#000" : C.textDim, fontSize: 14, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "all 0.15s" }}>
+                                {s.completed ? "✓" : ""}
+                              </button>
+                            </div>
+                            <div style={{ textAlign: "center" }}>
+                              <button onClick={() => startRest(customRestTimes[key] || ex.rest || 60)}
+                                style={{ background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6, padding: "4px 8px", cursor: "pointer", color: C.textMuted, fontSize: 11, fontFamily: F.display }}>
+                                ⏱
+                              </button>
+                            </div>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                      <button onClick={() => addSet(key)} style={{ ...S.btn("ghost"), fontSize: 11, padding: "4px 10px" }}>+ ADD SET</button>
+                      {/* Custom Rest Time Per Exercise */}
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+                        <span style={{ fontSize: 10, fontFamily: F.body, color: C.textDim, letterSpacing: "0.1em" }}>REST:</span>
+                        <input type="number" placeholder={String(ex.rest || 60)} min="5" max="600"
+                          value={customRestTimes[key] || ""}
+                          onChange={e => setCustomRestTimes(prev => ({ ...prev, [key]: parseInt(e.target.value) || 0 }))}
+                          style={{ ...S.input, width: 80, padding: "6px 10px", fontSize: 12, fontFamily: F.body }}
+                        />
+                        <span style={{ fontSize: 10, fontFamily: F.body, color: C.textDim }}>sec</span>
+                      </div>
+                      {/* Coach Session Notes */}
+                      <div style={{ marginTop: 10 }}>
+                        <textarea
+                          placeholder="Session notes for this exercise..."
+                          value={exerciseNotes[key] || ""}
+                          onChange={e => setExerciseNotes(prev => ({ ...prev, [key]: e.target.value }))}
+                          rows={2}
+                          style={{ ...S.input, width: "100%", padding: "8px 10px", fontSize: 12, fontFamily: F.body, resize: "vertical", minHeight: 40, lineHeight: 1.4 }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+
+        {/* Cool-Down */}
+        {(day.cooldown || day.coolDown) && (
+          <div style={{ marginBottom: 20, marginTop: 20, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
+            <div style={{ fontSize: 12, fontFamily: F.display, color: C.accentBlue, letterSpacing: "0.15em", marginBottom: 10 }}>
+              COOL-DOWN
+            </div>
+            {(Array.isArray(day.cooldown || day.coolDown) ? (day.cooldown || day.coolDown) : [day.cooldown || day.coolDown]).map((item, ci) => (
+              <div key={ci} style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginBottom: 4, paddingLeft: 8, borderLeft: `2px solid ${C.accentBlue}33` }}>
+                {typeof item === "string" ? item : (item.name || item.exercise || "Cool-down exercise")}{item.duration ? ` · ${item.duration}` : ""}{item.notes ? ` — ${item.notes}` : ""}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Bottom Actions */}
+        <div style={{ display: "flex", gap: 12, marginTop: 24, paddingTop: 20, borderTop: `1px solid ${C.border}` }}>
+          {!sessionSaved ? (
+            <>
+              <button onClick={saveSession} style={{ ...S.btn("primary"), flex: 1, fontSize: 16 }}>
+                FINISH & SAVE ({completedSetsCount}/{totalSetsCount} SETS)
+              </button>
+              <button onClick={() => { if (confirm("End session without saving?")) { setSessionActive(false); setSessionLog({}); } }}
+                style={{ ...S.btn("ghost"), fontSize: 13 }}>CANCEL</button>
+            </>
+          ) : (
+            <div style={{ width: "100%", textAlign: "center", padding: 24 }}>
+              <div style={{ fontSize: 36, fontFamily: F.display, color: C.accentGreen, marginBottom: 8 }}>SESSION SAVED ✓</div>
+              <div style={{ fontFamily: F.body, fontSize: 13, color: C.textMuted, marginBottom: 20 }}>
+                {completedSetsCount} sets logged for {selectedClient.name} · {elapsedDisplay}
+              </div>
+              <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+                <button onClick={() => { setSessionActive(false); setSessionLog({}); setSessionSaved(false); }}
+                  style={{ ...S.btn("primary"), fontSize: 14 }}>NEW SESSION</button>
+                <button onClick={() => setSelectedClient(null)}
+                  style={{ ...S.btn("ghost"), fontSize: 14 }}>← BACK TO CLIENTS</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Program Preview (Pre-Session) ──
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 24 }}>
+        <div>
+          <button onClick={() => setSelectedClient(null)} style={{ ...S.btn("ghost"), fontSize: 12, padding: "6px 14px", marginBottom: 12 }}>← BACK</button>
+          <div style={S.sectionTitle}>TRAIN: {(selectedClient.name || "").toUpperCase()}</div>
+          <div style={S.sectionSub}>{clientProgram.name.toUpperCase()} · {days.length} DAYS</div>
+        </div>
+        <button onClick={startSession} style={{ ...S.btn("primary"), fontSize: 16, padding: "12px 28px" }}>▶ START SESSION</button>
+      </div>
+
+      {/* Day tabs */}
+      {days.length > 1 && (
+        <div style={{ display: "flex", gap: 4, marginBottom: 20, flexWrap: "wrap" }}>
+          {days.map((d, di) => (
+            <button key={di} onClick={() => setActiveDay(di)} style={{
+              ...S.btn(activeDay === di ? "primary" : "ghost"),
+              fontSize: 13, padding: "8px 16px",
+            }}>{(d.name || `DAY ${di + 1}`).toUpperCase()}</button>
+          ))}
+        </div>
+      )}
+
+      {/* Warm-Up Preview */}
+      {day && (day.warmup || day.warmUp) && (
+        <div style={{ marginBottom: 20, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
+          <div style={{ fontSize: 12, fontFamily: F.display, color: C.accentOrange || "#FF8C00", letterSpacing: "0.15em", marginBottom: 10 }}>
+            WARM-UP
+          </div>
+          {(Array.isArray(day.warmup || day.warmUp) ? (day.warmup || day.warmUp) : [day.warmup || day.warmUp]).map((item, wi) => (
+            <div key={wi} style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginBottom: 4, paddingLeft: 8, borderLeft: `2px solid ${C.accentOrange || "#FF8C00"}33` }}>
+              {typeof item === "string" ? item : (item.name || item.exercise || "Warm-up exercise")}{item.duration ? ` · ${item.duration}` : ""}{item.notes ? ` — ${item.notes}` : ""}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Day Preview */}
+      {day && (day.blocks || []).map((block, bi) => (
+        <div key={bi} style={{ marginBottom: 20 }}>
+          <div style={{ fontSize: 12, fontFamily: F.display, color: C.accent, letterSpacing: "0.15em", marginBottom: 8 }}>
+            BLOCK {String.fromCharCode(65 + bi)}{block.label ? ` — ${block.label.toUpperCase()}` : ""}
+          </div>
+          {(block.exercises || []).map((ex, ei) => {
+            const lastWeight = getLastWeight(ex.name);
+            return (
+              <div key={ei} style={{ ...S.card }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div style={{ width: 24, height: 24, borderRadius: "50%", background: C.surface, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontFamily: F.display, color: C.textMuted }}>
+                      {String.fromCharCode(65 + bi)}{ei + 1}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 16, fontFamily: F.display }}>{(ex.name || "UNNAMED").toUpperCase()}</div>
+                      <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted, marginTop: 2 }}>
+                        {Array.isArray(ex.sets) ? ex.sets.map(s => {
+                          const parts = [`${s.reps || "?"}${s.weight ? " \u00d7 " + s.weight : ""}`];
+                          if (s.tempo) parts.push("Tempo: " + s.tempo);
+                          if (s.rpe) parts.push("RPE: " + s.rpe);
+                          if (s.rir) parts.push("RIR: " + s.rir);
+                          return parts.join(" \u00b7 ");
+                        }).join(" | ") : `${ex.sets || 3} sets`}
+                        {ex.tempo && <span style={{ color: C.accentBlue, marginLeft: 8 }}>Tempo: {ex.tempo}</span>}
+                        {ex.rpe && <span style={{ color: C.accentOrange || "#FF8C00", marginLeft: 8 }}>RPE: {ex.rpe}</span>}
+                        {lastWeight && <span style={{ color: C.accent, marginLeft: 8 }}>Last: {lastWeight} lbs</span>}
+                      </div>
+                    </div>
+                  </div>
+                  {ex.rest > 0 && <span style={{ fontSize: 10, fontFamily: F.body, color: C.textDim }}>⏱ {ex.rest}s rest</span>}
+                </div>
+                {ex.coachNotes && <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.border}`, fontStyle: "italic" }}>{ex.coachNotes}</div>}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      {/* Cool-Down Preview */}
+      {day && (day.cooldown || day.coolDown) && (
+        <div style={{ marginBottom: 20, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
+          <div style={{ fontSize: 12, fontFamily: F.display, color: C.accentBlue, letterSpacing: "0.15em", marginBottom: 10 }}>
+            COOL-DOWN
+          </div>
+          {(Array.isArray(day.cooldown || day.coolDown) ? (day.cooldown || day.coolDown) : [day.cooldown || day.coolDown]).map((item, ci) => (
+            <div key={ci} style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginBottom: 4, paddingLeft: 8, borderLeft: `2px solid ${C.accentBlue}33` }}>
+              {typeof item === "string" ? item : (item.name || item.exercise || "Cool-down exercise")}{item.duration ? ` · ${item.duration}` : ""}{item.notes ? ` — ${item.notes}` : ""}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ textAlign: "center", marginTop: 24 }}>
+        <button onClick={startSession} style={{ ...S.btn("primary"), fontSize: 18, padding: "14px 36px" }}>
+          ▶ START {(day?.name || `DAY ${activeDay + 1}`).toUpperCase()}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// --- Import Tab ----------------------------------------------------------------
+function ImportTab({ clients }) {
+  const [rawText, setRawText] = useState("");
+  const [parsedRows, setParsedRows] = useState([]);
+  const [selectedClient, setSelectedClient] = useState("");
+  const [workoutName, setWorkoutName] = useState("");
+  const [workoutDate, setWorkoutDate] = useState(new Date().toISOString().slice(0, 10));
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+  const [saveAsProgram, setSaveAsProgram] = useState(false);
+  const [programName, setProgramName] = useState("");
+  const [assignToClient, setAssignToClient] = useState("");
+
+  const parseData = () => {
+    if (!rawText.trim()) { setParsedRows([]); return; }
+    const lines = rawText.trim().split("\n").filter(l => l.trim());
+    const rows = [];
+    for (const line of lines) {
+      let cells;
+      if (line.includes("\t")) cells = line.split("\t").map(c => c.trim());
+      else if (line.includes(",")) cells = line.split(",").map(c => c.trim());
+      else if (line.includes("|")) cells = line.split("|").map(c => c.trim()).filter(Boolean);
+      else cells = line.split(/\s{2,}/).map(c => c.trim());
+      if (cells.length >= 2) {
+        const row = { exercise: cells[0] || "" };
+        for (let i = 1; i < cells.length; i++) {
+          const val = cells[i].toLowerCase();
+          if (val.match(/^\d+\s*x\s*\d+/) || val.match(/^\d+\s*sets?$/i)) row.sets = cells[i];
+          else if (val.match(/^\d+\s*reps?$/i) || val.match(/^\d+-\d+$/)) row.reps = cells[i];
+          else if (val.match(/^\d+(\.\d+)?\s*(lbs?|kgs?|#)?$/i)) row.weight = cells[i];
+          else if (val.match(/^\d{4}$/)) row.tempo = cells[i];
+          else if (val.match(/^(rpe)?\s*\d+(\.\d+)?$/i) && parseFloat(val.replace(/rpe/i, "")) <= 10) row.rpe = cells[i].replace(/rpe/i, "").trim();
+          else if (!row.notes) row.notes = cells[i];
+          else row.notes = (row.notes || "") + " " + cells[i];
+        }
+        rows.push(row);
+      } else if (cells.length === 1 && cells[0]) {
+        rows.push({ exercise: cells[0] });
+      }
+    }
+    setParsedRows(rows);
+  };
+
+  useEffect(() => { parseData(); }, [rawText]);
+
+  const handleImport = async () => {
+    if (!selectedClient || parsedRows.length === 0) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const exercises = parsedRows.map(r => {
+        const setsCount = parseInt(r.sets) || 3;
+        const reps = r.reps ? r.reps.replace(/\D/g, "") : "";
+        const weight = r.weight ? r.weight.replace(/[^\d.]/g, "") : "";
+        return {
+          name: r.exercise,
+          sets: Array.from({ length: setsCount }, () => ({
+            reps: reps || "", weight: weight || "", completed: true,
+            tempo: r.tempo || "", rpe: r.rpe || "",
+          })),
+          notes: r.notes || "",
+        };
+      });
+
+      const logDoc = {
+        userId: selectedClient,
+        workoutName: workoutName || "Imported Workout",
+        exercises,
+        completedAt: new Date(workoutDate + "T12:00:00"),
+        importedAt: serverTimestamp(),
+        duration: 0,
+        loggedBy: "coach-import",
+        source: "spreadsheet-import",
+      };
+
+      await addDoc(collection(db, "workoutLogs"), logDoc);
+
+      if (saveAsProgram && programName) {
+        const blocks = [{ label: "Main", exercises: parsedRows.map(r => ({
+          name: r.exercise,
+          sets: Array.from({ length: parseInt(r.sets) || 3 }, () => ({
+            reps: r.reps ? r.reps.replace(/\D/g, "") : "",
+            weight: r.weight ? r.weight.replace(/[^\d.]/g, "") : "",
+            tempo: r.tempo || "", rpe: r.rpe || "",
+          })),
+          rest: 60,
+          coachNotes: r.notes || "",
+        }))}];
+
+        const programDoc = {
+          name: programName,
+          days: [{ name: workoutName || "Day 1", blocks }],
+          createdAt: serverTimestamp(),
+          source: "spreadsheet-import",
+        };
+        if (assignToClient) programDoc.assignedClientId = assignToClient;
+        await addDoc(collection(db, "programs"), programDoc);
+      }
+
+      setImportResult({ success: true, count: parsedRows.length });
+    } catch (err) {
+      console.error("Import error:", err);
+      setImportResult({ success: false, error: err.message });
+    }
+    setImporting(false);
+  };
+
+  return (
+    <div>
+      <div style={{ marginBottom: 24 }}>
+        <div style={S.sectionTitle}>IMPORT WORKOUTS</div>
+        <div style={S.sectionSub}>PASTE DATA FROM SPREADSHEETS, CRAFT, OR CSV FILES</div>
+      </div>
+
+      <div style={{ ...S.card, marginBottom: 20, borderLeft: `3px solid ${C.accent}` }}>
+        <div style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, lineHeight: 1.6 }}>
+          <strong style={{ color: C.text }}>How to import:</strong> Copy rows from your spreadsheet (Craft, Excel, Google Sheets, etc.) and paste below.
+          <br />Each row = one exercise. Columns are auto-detected: <span style={{ color: C.accent }}>Exercise Name, Sets, Reps, Weight, Tempo, RPE, Notes</span>
+          <br />Separate columns with tabs, commas, or pipes (|).
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+        <div>
+          <div style={S.label}>CLIENT</div>
+          <select value={selectedClient} onChange={e => setSelectedClient(e.target.value)}
+            style={{ ...S.input, marginBottom: 12 }}>
+            <option value="">Select a client...</option>
+            {clients.map(c => <option key={c.id} value={c.userId || c.id}>{c.name || c.email}</option>)}
+          </select>
+
+          <div style={S.label}>WORKOUT NAME</div>
+          <input value={workoutName} onChange={e => setWorkoutName(e.target.value)}
+            placeholder="e.g. Upper Body A, Week 1 Day 1"
+            style={{ ...S.input, marginBottom: 12 }} />
+
+          <div style={S.label}>WORKOUT DATE</div>
+          <input type="date" value={workoutDate} onChange={e => setWorkoutDate(e.target.value)}
+            style={{ ...S.input, marginBottom: 12 }} />
+
+          <div style={S.label}>PASTE WORKOUT DATA</div>
+          <textarea
+            value={rawText}
+            onChange={e => setRawText(e.target.value)}
+            placeholder={"Bench Press\t3\t10\t185\t3010\t7\nIncline DB Press\t3\t12\t60\t\t8\nCable Fly\t3\t15\t30"}
+            rows={12}
+            style={{ ...S.input, fontFamily: "monospace", fontSize: 12, lineHeight: 1.5, resize: "vertical", minHeight: 200 }}
+          />
+
+          <div style={{ marginTop: 16, padding: 14, background: C.surface, borderRadius: 8, border: `1px solid ${C.border}` }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontFamily: F.body, fontSize: 13, color: C.text }}>
+              <input type="checkbox" checked={saveAsProgram} onChange={e => setSaveAsProgram(e.target.checked)}
+                style={{ accentColor: C.accent }} />
+              Also save as a reusable program template
+            </label>
+            {saveAsProgram && (
+              <div style={{ marginTop: 10 }}>
+                <input value={programName} onChange={e => setProgramName(e.target.value)}
+                  placeholder="Program name (e.g. Upper Body Hypertrophy)"
+                  style={{ ...S.input, marginBottom: 8 }} />
+                <div style={S.label}>ASSIGN TO CLIENT (OPTIONAL)</div>
+                <select value={assignToClient} onChange={e => setAssignToClient(e.target.value)}
+                  style={S.input}>
+                  <option value="">Don't assign yet</option>
+                  {clients.map(c => <option key={c.id} value={c.id}>{c.name || c.email}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div style={{ fontSize: 14, fontFamily: F.display, letterSpacing: "0.1em", marginBottom: 12, color: C.accent }}>
+            PREVIEW ({parsedRows.length} EXERCISES)
+          </div>
+          {parsedRows.length === 0 ? (
+            <div style={{ ...S.card, textAlign: "center", padding: "40px 20px" }}>
+              <div style={{ fontFamily: F.body, color: C.textMuted, fontSize: 13 }}>Paste data on the left to see a preview here</div>
+            </div>
+          ) : (
+            <div>
+              {parsedRows.map((row, i) => (
+                <div key={i} style={{ ...S.card, marginBottom: 6, padding: "10px 14px" }}>
+                  <div style={{ fontSize: 15, fontFamily: F.display, fontWeight: 700 }}>{(row.exercise || "UNNAMED").toUpperCase()}</div>
+                  <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, marginTop: 3, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                    {row.sets && <span>{row.sets} sets</span>}
+                    {row.reps && <span>{row.reps} reps</span>}
+                    {row.weight && <span>{row.weight} lbs</span>}
+                    {row.tempo && <span style={{ color: C.accentBlue }}>Tempo: {row.tempo}</span>}
+                    {row.rpe && <span style={{ color: C.accentOrange || "#FF8C00" }}>RPE: {row.rpe}</span>}
+                  </div>
+                  {row.notes && <div style={{ fontSize: 11, fontFamily: F.body, color: C.textDim, marginTop: 3, fontStyle: "italic" }}>{row.notes}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {parsedRows.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <button onClick={handleImport} disabled={importing || !selectedClient}
+                style={{ ...S.btn("primary"), width: "100%", fontSize: 16, padding: "14px 24px", opacity: (importing || !selectedClient) ? 0.5 : 1 }}>
+                {importing ? "IMPORTING..." : `IMPORT ${parsedRows.length} EXERCISES`}
+              </button>
+              {!selectedClient && <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentRed, marginTop: 6, textAlign: "center" }}>Select a client first</div>}
+            </div>
+          )}
+
+          {importResult && (
+            <div style={{ marginTop: 16, padding: 16, borderRadius: 8, background: importResult.success ? C.accentGreen + "15" : C.accentRed + "15", border: `1px solid ${importResult.success ? C.accentGreen : C.accentRed}33` }}>
+              {importResult.success ? (
+                <div>
+                  <div style={{ fontSize: 18, fontFamily: F.display, color: C.accentGreen }}>IMPORT SUCCESSFUL</div>
+                  <div style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginTop: 4 }}>
+                    {importResult.count} exercises imported{saveAsProgram ? " + saved as program template" : ""}
+                  </div>
+                  <button onClick={() => { setRawText(""); setParsedRows([]); setImportResult(null); setWorkoutName(""); }}
+                    style={{ ...S.btn("ghost"), fontSize: 12, marginTop: 10 }}>IMPORT ANOTHER</button>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ fontSize: 16, fontFamily: F.display, color: C.accentRed }}>IMPORT FAILED</div>
+                  <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, marginTop: 4 }}>{importResult.error}</div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [tab, setTab] = useState("overview");
+  const [clients, setClients] = useState([]);
+  const [workoutLogs, setWorkoutLogs] = useState([]);
+  const [selectedClientId, setSelectedClientId] = useState(null);
+  const [filterClientId, setFilterClientId] = useState(null);
+  const [viewLog, setViewLog] = useState(null);
+  const [clientUserData, setClientUserData] = useState({}); // uid -> user doc data
+  const [clientWeightLogs, setClientWeightLogs] = useState({}); // uid -> weight entries
+  const [clientCheckIns, setClientCheckIns] = useState({}); // uid -> { date -> checkin }
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, u => { setUser(u); setAuthLoaded(true); });
+    return unsub;
+  }, []);
+
+  // Keep loadData for manual refresh on client add
+  const loadData = async () => {
+    try {
+      const clientSnap = await getDocs(collection(db, "clients"));
+      setClients(clientSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+    } catch (e) { console.error("loadData:", e); }
+  };
+
+  const unsubCoachRefs = useRef([]);
+  const cleanupCoach = () => { unsubCoachRefs.current.forEach(u=>{try{u();}catch{}}); unsubCoachRefs.current=[]; };
+
+  useEffect(() => {
+    if (!user) { cleanupCoach(); return; }
+
+    // ── Clients — real-time ──────────────────────────────────────────────────
+    const unsubClients = onSnapshot(collection(db, "clients"), snap => {
+      const clientList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setClients(clientList);
+      // For each linked client, subscribe to their user doc + weight log
+      clientList.forEach(client => {
+        const uid = client.userId;
+        if (!uid) return;
+        // User doc (profile, goals, wellbeing)
+        const unsubUD = onSnapshot(doc(db, "users", uid), udSnap => {
+          if (!udSnap.exists()) return;
+          setClientUserData(prev => ({ ...prev, [uid]: udSnap.data() }));
+        }, () => {});
+        unsubCoachRefs.current.push(unsubUD);
+        // Weight log
+        const wlQ = query(collection(db, "weightLog"), where("userId", "==", uid), orderBy("updatedAt", "desc"));
+        const unsubWL = onSnapshot(wlQ, wlSnap => {
+          setClientWeightLogs(prev => ({ ...prev, [uid]: wlSnap.docs.map(d => ({ id: d.id, ...d.data() })) }));
+        }, () => {});
+        unsubCoachRefs.current.push(unsubWL);
+        // Daily check-ins — last 30 days
+        const ciQ = query(collection(db, "checkIns"), where("userId", "==", uid), orderBy("updatedAt", "desc"));
+        const unsubCI = onSnapshot(ciQ, ciSnap => {
+          const byDate = {};
+          ciSnap.docs.forEach(d => { byDate[d.data().date] = d.data(); });
+          setClientCheckIns(prev => ({ ...prev, [uid]: byDate }));
+        }, () => {});
+        unsubCoachRefs.current.push(unsubCI);
+      });
+    }, err => console.warn("clients listener:", err));
+    unsubCoachRefs.current.push(unsubClients);
+
+    // ── Workout logs — real-time ─────────────────────────────────────────────
+    const logsQ = query(collection(db, "workoutLogs"), orderBy("completedAt", "desc"));
+    const unsubLogs = onSnapshot(logsQ, snap => {
+      setWorkoutLogs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, err => console.warn("logs listener:", err));
+    unsubCoachRefs.current.push(unsubLogs);
+
+    return () => { cleanupCoach(); };
+  }, [user]);
+
+  if (!authLoaded) return <div style={{ minHeight: "100vh", background: C.bg, display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ fontSize: 36, fontFamily: F.display, color: C.accent, letterSpacing: "0.1em" }}>LOADING...</div></div>;
+  if (!user) return <LoginScreen />;
+
+  const navItems = [
+    { id: "overview", label: "OVERVIEW" },
+    { id: "clients", label: "CLIENTS" },
+    { id: "progress", label: "PROGRESS" },
+    { id: "programs", label: "PROGRAMS" },
+    { id: "train", label: "TRAIN" },
+    { id: "import", label: "IMPORT" },
+  ];
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: F.display }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+        select option { background: ${C.card}; color: ${C.text}; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
+        input::placeholder, textarea::placeholder { color: ${C.textDim}; }
+        textarea { font-family: ${F.body}; color: ${C.text}; background: ${C.surface}; }
+      `}</style>
+
+      {/* Top nav */}
+      <div style={{ position: "sticky", top: 0, zIndex: 100, background: C.surface, borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", padding: "0 32px", height: 56 }}>
+        <div style={{ marginRight: 40 }}>
+          <span style={{ fontSize: 22, color: C.accent }}>FRAME</span>
+          <span style={{ fontSize: 22, color: C.text }}>WERKS</span>
+          <span style={{ fontSize: 22, color: C.accentRed }}>.</span>
+          <span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, marginLeft: 8, letterSpacing: "0.2em" }}>COACH</span>
+        </div>
+        <div style={{ display: "flex", gap: 4, flex: 1 }}>
+          {navItems.map(item => (
+            <button key={item.id} onClick={() => setTab(item.id)} style={{
+              background: "transparent", border: "none",
+              borderBottom: `2px solid ${tab === item.id ? C.accent : "transparent"}`,
+              color: tab === item.id ? C.accent : C.textMuted,
+              padding: "0 16px", height: 56, cursor: "pointer",
+              fontFamily: F.display, fontSize: 14, letterSpacing: "0.1em", transition: "all 0.15s",
+            }}>{item.label}</button>
+          ))}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {user.photoURL && <img src={user.photoURL} alt="" style={{ width: 30, height: 30, borderRadius: "50%", border: `1px solid ${C.border}` }} />}
+          <button onClick={() => signOut(auth)} style={{ ...S.btn("dim"), fontSize: 11, padding: "6px 12px" }}>SIGN OUT</button>
+        </div>
+      </div>
+
+      <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 32px 60px" }}>
+        {tab === "overview" && (
+          <OverviewTab
+            clients={clients} workoutLogs={workoutLogs}
+            filterClientId={filterClientId} onFilterClient={setFilterClientId}
+            onViewLog={(log) => { setViewLog(log.id); setTab("progress"); }}
+          />
+        )}
+        {tab === "clients" && (
+          <ClientsTab
+            clients={clients} workoutLogs={workoutLogs}
+            clientUserData={clientUserData} clientWeightLogs={clientWeightLogs}
+            onAddClient={loadData}
+            onSelectClient={(client) => { setSelectedClientId(client.userId || client.id); setTab("progress"); }}
+          />
+        )}
+        {tab === "progress" && (
+          <ProgressTab
+            clients={clients} workoutLogs={workoutLogs}
+            clientUserData={clientUserData} clientWeightLogs={clientWeightLogs}
+            selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}
+            viewLog={viewLog} onViewLog={setViewLog}
+          />
+        )}
+        {tab === "programs" && <ProgramsTab clients={clients} />}
+        {tab === "train" && <TrainerTab clients={clients} workoutLogs={workoutLogs} />}
+        {tab === "import" && <ImportTab clients={clients} />}
+      </div>
+    </div>
+  );
+}
