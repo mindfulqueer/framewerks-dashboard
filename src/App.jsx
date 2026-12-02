@@ -2293,12 +2293,13 @@ function ImportTab({ clients }) {
         coachNotes: "Cool-down",
       }));
 
-      return {
+      const dayResult = {
         name: dayData.name || "Day",
-        warmup: warmup.length > 0 ? warmup : undefined,
-        cooldown: cooldown.length > 0 ? cooldown : undefined,
         blocks,
       };
+      if (warmup.length > 0) dayResult.warmup = warmup;
+      if (cooldown.length > 0) dayResult.cooldown = cooldown;
+      return dayResult;
     });
   };
 
