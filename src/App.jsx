@@ -1497,6 +1497,38 @@ function TrainerTab({ clients, workoutLogs }) {
               <div style={{ fontSize: 13, fontFamily: F.body, color: C.text, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{day.cardio.notes}</div>
             </div>
           )}
+          {day.cardio?.intervals && (() => {
+            const iv = day.cardio.intervals;
+            const fmtT = (s) => s >= 60 ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : `${s}s`;
+            const totalSec = (iv.workSec + iv.restSec) * iv.rounds;
+            return (
+              <div style={{ marginTop: 16, padding: 14, background: C.accentGreen+"0D", borderRadius: 10, border: `1px solid ${C.accentGreen}33` }}>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.accentGreen, fontWeight: 700, letterSpacing: "0.15em", marginBottom: 10 }}>⏱ INTERVALS</div>
+                <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginBottom: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 10, color: C.textMuted, fontWeight: 700, letterSpacing: "0.1em" }}>RATIO</div>
+                    <div style={{ fontSize: 18, fontFamily: "'Bebas Neue','Impact',sans-serif", color: C.accentGreen }}>{iv.ratio !== "custom" ? iv.ratio : "Custom"}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 10, color: C.textMuted, fontWeight: 700, letterSpacing: "0.1em" }}>WORK</div>
+                    <div style={{ fontSize: 18, fontFamily: "'Bebas Neue','Impact',sans-serif", color: C.text }}>{fmtT(iv.workSec)}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 10, color: C.textMuted, fontWeight: 700, letterSpacing: "0.1em" }}>REST</div>
+                    <div style={{ fontSize: 18, fontFamily: "'Bebas Neue','Impact',sans-serif", color: C.text }}>{fmtT(iv.restSec)}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 10, color: C.textMuted, fontWeight: 700, letterSpacing: "0.1em" }}>ROUNDS</div>
+                    <div style={{ fontSize: 18, fontFamily: "'Bebas Neue','Impact',sans-serif", color: C.text }}>{iv.rounds}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 10, color: C.textMuted, fontWeight: 700, letterSpacing: "0.1em" }}>TOTAL</div>
+                    <div style={{ fontSize: 18, fontFamily: "'Bebas Neue','Impact',sans-serif", color: C.accentGreen }}>{fmtT(totalSec)}</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       ) : day && (day.blocks || []).map((block, bi) => (
         <div key={bi} style={{ marginBottom: 20 }}>

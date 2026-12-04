@@ -405,6 +405,85 @@ function DayEditorInline({ day, dayIdx, onUpdate, onRemove, onUpdateBlock, onAdd
               </div>
             </div>
           </div>
+          {/* Interval Builder — visible when mode is Intervals */}
+          {day.cardio?.mode === "Intervals" && (() => {
+            const iv = day.cardio?.intervals || { ratio:"1:1", workSec:30, restSec:30, rounds:10 };
+            const setIv = (patch) => onUpdate("cardio", {...(day.cardio||{}), intervals: {...iv, ...patch}});
+            const ratios = ["1:1","1:2","2:1"];
+            const applyRatio = (r, baseSec) => {
+              const [w,re] = r.split(":").map(Number);
+              const workSec = baseSec || iv.workSec || 30;
+              const restSec = Math.round(workSec * (re/w));
+              setIv({ ratio: r, workSec, restSec });
+            };
+            const fmtTime = (s) => s >= 60 ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : `${s}s`;
+            const totalSec = (iv.workSec + iv.restSec) * iv.rounds;
+            return (
+            <div style={{marginTop:12, padding:14, background:C.accentGreen+"0D", borderRadius:10, border:`1px solid ${C.accentGreen}33`}}>
+              <div style={{fontSize:12,fontFamily:F.display,color:C.accentGreen,letterSpacing:"0.08em",marginBottom:12}}>⏱ INTERVAL BUILDER</div>
+              {/* Ratio buttons */}
+              <div style={{marginBottom:12}}>
+                <label style={S.label}>RATIO (WORK : REST)</label>
+                <div style={{display:"flex", gap:6}}>
+                  {ratios.map(r => (
+                    <button key={r} onClick={() => applyRatio(r, iv.workSec)}
+                      style={{
+                        flex:1, padding:"8px 10px", borderRadius:8, border:`1px solid ${C.border}`, cursor:"pointer",
+                        fontSize:13, fontFamily:F.display, transition:"all 0.15s", letterSpacing:"0.05em",
+                        background: iv.ratio === r ? C.accentGreen+"25" : "transparent",
+                        color: iv.ratio === r ? C.accentGreen : C.textMuted,
+                        borderColor: iv.ratio === r ? C.accentGreen+"66" : C.border,
+                      }}>{r}</button>
+                  ))}
+                  <button onClick={() => setIv({ratio:"custom"})}
+                    style={{
+                      flex:1, padding:"8px 10px", borderRadius:8, border:`1px solid ${C.border}`, cursor:"pointer",
+                      fontSize:12, fontFamily:F.body, transition:"all 0.15s",
+                      background: iv.ratio === "custom" ? C.accentGreen+"25" : "transparent",
+                      color: iv.ratio === "custom" ? C.accentGreen : C.textMuted,
+                      borderColor: iv.ratio === "custom" ? C.accentGreen+"66" : C.border,
+                    }}>Custom</button>
+                </div>
+              </div>
+              {/* Work / Rest / Rounds */}
+              <div style={{display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:10, marginBottom:10}}>
+                <div>
+                  <label style={S.label}>WORK (sec)</label>
+                  <input type="number" value={iv.workSec||""} onChange={e => {
+                    const ws = parseInt(e.target.value)||0;
+                    if (iv.ratio !== "custom") {
+                      const [w,re] = iv.ratio.split(":").map(Number);
+                      setIv({workSec: ws, restSec: Math.round(ws*(re/w))});
+                    } else { setIv({workSec: ws}); }
+                  }} placeholder="30" style={{...S.input, padding:"8px 11px", textAlign:"center"}} />
+                </div>
+                <div>
+                  <label style={S.label}>REST (sec)</label>
+                  <input type="number" value={iv.restSec||""} onChange={e => {
+                    setIv({restSec: parseInt(e.target.value)||0, ratio:"custom"});
+                  }} placeholder="30"
+                    style={{...S.input, padding:"8px 11px", textAlign:"center",
+                      opacity: iv.ratio !== "custom" ? 0.6 : 1
+                    }} readOnly={iv.ratio !== "custom"} />
+                </div>
+                <div>
+                  <label style={S.label}>ROUNDS</label>
+                  <input type="number" value={iv.rounds||""} onChange={e => setIv({rounds: parseInt(e.target.value)||1})}
+                    placeholder="10" style={{...S.input, padding:"8px 11px", textAlign:"center"}} />
+                </div>
+              </div>
+              {/* Summary */}
+              <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 12px", background:C.surface, borderRadius:8, border:`1px solid ${C.border}`}}>
+                <span style={{fontSize:12,fontFamily:F.body,color:C.textMuted}}>
+                  {iv.rounds} × ({fmtTime(iv.workSec)} on / {fmtTime(iv.restSec)} off)
+                </span>
+                <span style={{fontSize:13,fontFamily:F.display,color:C.accentGreen,letterSpacing:"0.05em"}}>
+                  TOTAL: {fmtTime(totalSec)}
+                </span>
+              </div>
+            </div>
+            );
+          })()}
           <div style={{display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12, marginBottom:12}}>
             <div>
               <label style={S.label}>EFFORT (RPE)</label>
