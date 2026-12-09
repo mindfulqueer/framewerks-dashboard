@@ -460,39 +460,78 @@ function ProgramsTab({ clients }) {
           <div style={{ fontSize: 48, fontFamily: F.display, color: C.textDim, marginBottom: 12 }}>0</div>
           <div style={{ fontFamily: F.body, color: C.textMuted, fontSize: 13 }}>No programs yet. Click New Program to build one.</div>
         </div>
-      ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
-          {programs.map(program => {
-            const assignedClient = clients.find(c => c.id === program.assignedClientId);
-            const totalExercises = (program.days||[]).reduce((s,d)=>s+(d.blocks||[]).reduce((s2,b)=>s2+(b.exercises?.length||0),0),0)
-              || (program.blocks||[]).reduce((s,b)=>s+(b.exercises?.length||0),0);
-            return (
-              <div key={program.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px", display: "flex", flexDirection: "column", gap: 10 }}
-                onMouseEnter={e => e.currentTarget.style.borderColor = C.accent + "44"}
-                onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
-                <div style={{ fontSize: 22, fontFamily: F.display }}>{program.name}</div>
-                <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>
-                  {program.weeks} weeks · {(program.days||program.blocks||[]).length} {program.days?"days":"blocks"} · {totalExercises} exercises{(program.days||[]).some(d=>d.type==="cardio") ? " · includes cardio" : ""}
-                </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {assignedClient && <span style={S.pill(C.accentGreen)}>{assignedClient.name || assignedClient.email}</span>}
-                </div>
-                {/* Action buttons */}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto", paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
-                  <button onClick={() => { setSelectedProgram(program); setView("editor"); }}
-                    style={{ ...S.btn("primary"), fontSize: 12, padding: "6px 12px", flex: 1 }}>EDIT</button>
-                  <button onClick={() => { setSelectedProgram(program); setView("summaries"); }}
-                    style={{ ...S.btn("blue"), fontSize: 12, padding: "6px 12px", flex: 1 }}>SUMMARIES</button>
-                  <button onClick={() => duplicateProgram(program)}
-                    style={{ ...S.btn("ghost"), fontSize: 12, padding: "6px 12px", flex: 1 }}>DUPLICATE</button>
-                  <button onClick={() => deleteProgram(program.id)}
-                    style={{ ...S.btn("danger"), fontSize: 12, padding: "6px 10px" }}>✕</button>
-                </div>
+      ) : (() => {
+        const assignedPrograms = programs.filter(p => p.assignedClientId && clients.some(c => c.id === p.assignedClientId));
+        const templatePrograms = programs.filter(p => !p.assignedClientId || !clients.some(c => c.id === p.assignedClientId));
+
+        const renderProgramCard = (program) => {
+          const assignedClient = clients.find(c => c.id === program.assignedClientId);
+          const totalExercises = (program.days||[]).reduce((s,d)=>s+(d.blocks||[]).reduce((s2,b)=>s2+(b.exercises?.length||0),0),0)
+            || (program.blocks||[]).reduce((s,b)=>s+(b.exercises?.length||0),0);
+          return (
+            <div key={program.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px", display: "flex", flexDirection: "column", gap: 10 }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = C.accent + "44"}
+              onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
+              <div style={{ fontSize: 22, fontFamily: F.display }}>{program.name}</div>
+              <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>
+                {program.weeks} weeks · {(program.days||program.blocks||[]).length} {program.days?"days":"blocks"} · {totalExercises} exercises{(program.days||[]).some(d=>d.type==="cardio") ? " · includes cardio" : ""}
               </div>
-            );
-          })}
-        </div>
-      )}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {assignedClient && <span style={S.pill(C.accentGreen)}>{assignedClient.name || assignedClient.email}</span>}
+                {!assignedClient && <span style={{ fontSize: 10, fontFamily: F.body, background: C.surface, borderRadius: 12, padding: "2px 10px", color: C.textDim, border: `1px solid ${C.border}` }}>TEMPLATE</span>}
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto", paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
+                <button onClick={() => { setSelectedProgram(program); setView("editor"); }}
+                  style={{ ...S.btn("primary"), fontSize: 12, padding: "6px 12px", flex: 1 }}>EDIT</button>
+                <button onClick={() => { setSelectedProgram(program); setView("summaries"); }}
+                  style={{ ...S.btn("blue"), fontSize: 12, padding: "6px 12px", flex: 1 }}>SUMMARIES</button>
+                <button onClick={() => duplicateProgram(program)}
+                  style={{ ...S.btn("ghost"), fontSize: 12, padding: "6px 12px", flex: 1 }}>DUPLICATE</button>
+                <button onClick={() => deleteProgram(program.id)}
+                  style={{ ...S.btn("danger"), fontSize: 12, padding: "6px 10px" }}>✕</button>
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div>
+            {/* Client-Assigned Programs */}
+            <div style={{ marginBottom: 28 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+                <div style={{ fontSize: 16, fontFamily: F.display, letterSpacing: "0.08em", color: C.accentGreen }}>CLIENT PROGRAMS</div>
+                <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>{assignedPrograms.length} assigned</div>
+              </div>
+              {assignedPrograms.length === 0 ? (
+                <div style={{ textAlign: "center", padding: "24px 0", color: C.textMuted, fontFamily: F.body, fontSize: 12, background: C.card, borderRadius: 12, border: `1px solid ${C.border}` }}>
+                  No programs assigned to clients yet
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+                  {assignedPrograms.map(renderProgramCard)}
+                </div>
+              )}
+            </div>
+
+            {/* Template / Unassigned Programs */}
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+                <div style={{ fontSize: 16, fontFamily: F.display, letterSpacing: "0.08em", color: C.accentBlue }}>TEMPLATES</div>
+                <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>{templatePrograms.length} unassigned</div>
+              </div>
+              {templatePrograms.length === 0 ? (
+                <div style={{ textAlign: "center", padding: "24px 0", color: C.textMuted, fontFamily: F.body, fontSize: 12, background: C.card, borderRadius: 12, border: `1px solid ${C.border}` }}>
+                  No template programs — duplicate an assigned program to create one
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+                  {templatePrograms.map(renderProgramCard)}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -604,6 +643,34 @@ function ProgressTab({ clients, workoutLogs, clientUserData={}, clientWeightLogs
     );
   }
 
+  // ── Helper: get last 7 days as date strings ──
+  const getLast7Days = () => {
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      days.push(d);
+    }
+    return days;
+  };
+  const last7 = getLast7Days();
+  const dayLabels = last7.map(d => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }));
+
+  // Group logs by client for last 7 days
+  const clientWeekData = clients.map(client => {
+    const uid = client.userId || client.id;
+    const logs = workoutLogs.filter(l => l.userId === uid);
+    const weekLogs = last7.map(day => {
+      const dayStr = day.toISOString().slice(0, 10);
+      return logs.filter(l => {
+        const ld = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
+        return ld.toISOString().slice(0, 10) === dayStr;
+      });
+    });
+    const totalThisWeek = weekLogs.flat().length;
+    return { client, uid, weekLogs, totalThisWeek };
+  }).sort((a, b) => b.totalThisWeek - a.totalThisWeek);
+
   // ── Main progress view ──
   return (
     <div>
@@ -612,7 +679,7 @@ function ProgressTab({ clients, workoutLogs, clientUserData={}, clientWeightLogs
         <div>
           <div style={S.sectionTitle}>PROGRESS</div>
           <div style={S.sectionSub}>
-            {selectedClient ? (selectedClient.name || selectedClient.email)?.toUpperCase() : "ALL CLIENTS"}
+            {selectedClient ? (selectedClient.name || selectedClient.email)?.toUpperCase() : "ALL CLIENTS · LAST 7 DAYS"}
           </div>
         </div>
         <select value={filterClient}
@@ -624,6 +691,56 @@ function ProgressTab({ clients, workoutLogs, clientUserData={}, clientWeightLogs
           ))}
         </select>
       </div>
+
+      {/* Per-client weekly tracker — shown when no client selected */}
+      {!filterClient && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 24 }}>
+          {clientWeekData.map(({ client: cl, weekLogs, totalThisWeek }) => (
+            <div key={cl.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "16px 20px", cursor: "pointer" }}
+              onClick={() => { setFilterClient(cl.userId || cl.id); onSelectClient(cl.userId || cl.id); }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = C.accent + "44"}
+              onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <div>
+                  <div style={{ fontSize: 20, fontFamily: F.display }}>{cl.name || cl.email}</div>
+                  <div style={{ fontSize: 11, fontFamily: F.body, color: C.textMuted }}>{totalThisWeek} workout{totalThisWeek !== 1 ? "s" : ""} this week</div>
+                </div>
+                <div style={{ fontSize: 32, fontFamily: F.display, color: totalThisWeek > 0 ? C.accent : C.textDim }}>{totalThisWeek}</div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+                {weekLogs.map((dayLogs, di) => (
+                  <div key={di} style={{ textAlign: "center" }}>
+                    <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, marginBottom: 4, letterSpacing: "0.05em" }}>
+                      {last7[di].toLocaleDateString("en-US", { weekday: "short" }).toUpperCase()}
+                    </div>
+                    <div style={{ width: "100%", aspectRatio: "1", borderRadius: 8,
+                      background: dayLogs.length > 0 ? C.accent : C.surface,
+                      border: `1px solid ${dayLogs.length > 0 ? C.accent : C.border}`,
+                      display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                      {dayLogs.length > 0 ? (
+                        <>
+                          <div style={{ fontSize: 12, fontFamily: F.display, color: "#000", fontWeight: 700 }}>✓</div>
+                          <div style={{ fontSize: 8, fontFamily: F.body, color: "#000", opacity: 0.7, lineHeight: 1.1, maxWidth: "90%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {dayLogs[0].workoutName}
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: 10, color: C.textDim }}>—</div>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 8, fontFamily: F.body, color: C.textDim, marginTop: 2 }}>
+                      {last7[di].getDate()}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+          {clients.length === 0 && (
+            <div style={{ textAlign: "center", padding: "48px 0", color: C.textMuted, fontFamily: F.body, fontSize: 13 }}>No clients added yet</div>
+          )}
+        </div>
+      )}
 
       {/* Sub-tabs — only when a client is selected */}
       {filterClient && (
