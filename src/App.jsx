@@ -134,29 +134,111 @@ function StatCard({ label, value, color = C.text, sub }) {
 
 // ─── Overview Tab ─────────────────────────────────────────────────────────────
 function OverviewTab({ clients, workoutLogs, filterClientId, onFilterClient, onViewLog }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() }; });
+  const [calSearch, setCalSearch] = useState("");
+  const [programs, setPrograms] = useState([]);
+  const [hoveredDay, setHoveredDay] = useState(null);
+
+  useEffect(() => {
+    getDocs(collection(db, "programs")).then(snap => {
+      setPrograms(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }).catch(e => console.error(e));
+  }, []);
+
+  const today = new Date();
+  const todayStr = today.toISOString().slice(0, 10);
+
   const todayLogs = workoutLogs.filter(l => {
     const d = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
-    return d.toISOString().slice(0, 10) === today;
+    return d.toISOString().slice(0, 10) === todayStr;
   });
+
+  const getWeekStart = (d) => {
+    const dt = new Date(d); const day = dt.getDay();
+    const diff = day === 0 ? 6 : day - 1;
+    dt.setDate(dt.getDate() - diff); dt.setHours(0,0,0,0); return dt;
+  };
+  const weekStart = getWeekStart(today);
+  const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate() + 7);
+
   const weekLogs = workoutLogs.filter(l => {
     const d = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
-    return (Date.now() - d.getTime()) < 7 * 24 * 60 * 60 * 1000;
+    return d >= weekStart && d < weekEnd;
   });
 
   const getClientName = (userId) => {
     const c = clients.find(c => c.userId === userId || c.id === userId);
     return c?.name || c?.email?.split("@")[0] || userId?.slice(0, 10) + "...";
   };
+  const getClientColor = (userId) => {
+    const colors = [C.accentBlue, C.accentGreen, C.accent, C.accentOrange || "#FF8C00", C.accentRed || "#FF3D3D"];
+    const idx = clients.findIndex(c => c.userId === userId || c.id === userId);
+    return colors[idx % colors.length];
+  };
+  const getClientInitial = (userId) => {
+    const c = clients.find(c => c.userId === userId || c.id === userId);
+    return (c?.name || c?.email || "?")[0].toUpperCase();
+  };
 
-  const filteredLogs = filterClientId ? workoutLogs.filter(l => l.userId === filterClientId) : workoutLogs;
+  // Calendar helpers
+  const daysInMonth = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
+  const firstDayOfWeek = new Date(calMonth.year, calMonth.month, 1).getDay();
+  const startOffset = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
+
+  const logsByDate = {};
+  workoutLogs.forEach(l => {
+    const d = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
+    const key = d.toISOString().slice(0, 10);
+    if (!logsByDate[key]) logsByDate[key] = [];
+    logsByDate[key].push(l);
+  });
+
+  const prevMonth = () => setCalMonth(prev => prev.month === 0 ? { year: prev.year - 1, month: 11 } : { year: prev.year, month: prev.month - 1 });
+  const nextMonth = () => setCalMonth(prev => prev.month === 11 ? { year: prev.year + 1, month: 0 } : { year: prev.year, month: prev.month + 1 });
+  const goToday = () => setCalMonth({ year: today.getFullYear(), month: today.getMonth() });
+  const monthLabel = new Date(calMonth.year, calMonth.month).toLocaleDateString("en-US", { month: "long", year: "numeric" }).toUpperCase();
+
+  const filteredClientIds = calSearch
+    ? new Set(clients.filter(c => (c.name || c.email || "").toLowerCase().includes(calSearch.toLowerCase())).map(c => c.userId || c.id))
+    : null;
+
+  // Program helpers
+  const getClientProgram = (client) => programs.find(p => p.assignedClientId === client.id);
+
+  const getWeeksInfo = (client) => {
+    const prog = getClientProgram(client);
+    if (!prog || !prog.weeks) return null;
+    const totalWeeks = parseInt(prog.weeks) || 0;
+    if (!totalWeeks) return null;
+    const clientId = client.userId || client.id;
+    const clientLogs = workoutLogs.filter(l => l.userId === clientId).sort((a, b) => {
+      const da = a.completedAt?.toDate ? a.completedAt.toDate() : new Date(a.completedAt || 0);
+      const db2 = b.completedAt?.toDate ? b.completedAt.toDate() : new Date(b.completedAt || 0);
+      return da - db2;
+    });
+    if (clientLogs.length === 0) return { totalWeeks, currentWeek: 1, weeksLeft: totalWeeks, isLastWeek: false, progName: prog.name };
+    const firstDate = clientLogs[0].completedAt?.toDate ? clientLogs[0].completedAt.toDate() : new Date(clientLogs[0].completedAt || 0);
+    const weeksSinceStart = Math.floor((Date.now() - firstDate.getTime()) / (7 * 24 * 60 * 60 * 1000)) + 1;
+    const currentWeek = Math.min(weeksSinceStart, totalWeeks);
+    const weeksLeft = Math.max(0, totalWeeks - currentWeek);
+    return { totalWeeks, currentWeek, weeksLeft, isLastWeek: weeksLeft === 0, progName: prog.name };
+  };
+
+  const getWeeklyCompletion = (client) => {
+    const clientId = client.userId || client.id;
+    const prog = getClientProgram(client);
+    const daysPerWeek = prog?.days?.length || 0;
+    const completed = weekLogs.filter(l => l.userId === clientId).length;
+    return { completed, total: daysPerWeek || completed || 0 };
+  };
 
   return (
     <div>
+      {/* Header + Stats */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 24 }}>
         <div>
           <div style={S.sectionTitle}>OVERVIEW</div>
-          <div style={S.sectionSub}>{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</div>
+          <div style={S.sectionSub}>{today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <label style={{ ...S.label, marginBottom: 0 }}>FILTER:</label>
@@ -174,32 +256,246 @@ function OverviewTab({ clients, workoutLogs, filterClientId, onFilterClient, onV
         <StatCard label="This Week" value={weekLogs.length} color={C.accentGreen} sub="total workouts" />
       </div>
 
-      <div>
-        {/* Recent Workouts */}
-        <div>
-          <div style={{ fontSize: 18, fontFamily: F.display, letterSpacing: "0.05em", marginBottom: 12 }}>RECENT WORKOUTS</div>
-          {filteredLogs.slice(0, 10).map((log, i) => (
-            <div key={log.id || i} onClick={() => onViewLog(log)}
-              style={{ ...S.card, cursor: "pointer", marginBottom: 8 }}
-              onMouseEnter={e => e.currentTarget.style.borderColor = C.borderLight}
-              onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <div style={{ fontSize: 15, fontFamily: F.display }}>{log.workoutName}</div>
-                  <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentBlue, marginTop: 1 }}>{getClientName(log.userId)}</div>
-                  <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, marginTop: 1 }}>
-                    {fmtDateTime(log.completedAt)}{log.duration ? ` · ${Math.floor(log.duration / 60)}min` : ""}
-                  </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  {log.rating && <div style={{ fontFamily: F.display, fontSize: 18, color: C.accent }}>{log.rating}★</div>}
-                  <div style={{ color: C.textDim, fontSize: 20 }}>›</div>
-                </div>
-              </div>
-            </div>
+      {/* ════════ FULL CALENDAR ════════ */}
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 20, marginBottom: 28 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <button onClick={prevMonth} style={{ background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6, padding: "6px 10px", cursor: "pointer", color: C.textMuted, fontFamily: F.display, fontSize: 16 }}>‹</button>
+            <div style={{ fontSize: 20, fontFamily: F.display, letterSpacing: "0.08em", minWidth: 200, textAlign: "center" }}>{monthLabel}</div>
+            <button onClick={nextMonth} style={{ background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6, padding: "6px 10px", cursor: "pointer", color: C.textMuted, fontFamily: F.display, fontSize: 16 }}>›</button>
+            <button onClick={goToday} style={{ background: "transparent", border: `1px solid ${C.accent}44`, borderRadius: 6, padding: "5px 12px", cursor: "pointer", color: C.accent, fontFamily: F.display, fontSize: 11, letterSpacing: "0.1em" }}>TODAY</button>
+          </div>
+          <input type="text" placeholder="Search client..." value={calSearch} onChange={e => setCalSearch(e.target.value)}
+            style={{ ...S.input, width: 200, padding: "7px 12px", fontSize: 12 }} />
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2, marginBottom: 4 }}>
+          {["MON","TUE","WED","THU","FRI","SAT","SUN"].map(d => (
+            <div key={d} style={{ textAlign: "center", fontSize: 10, fontFamily: F.display, color: C.textDim, letterSpacing: "0.15em", padding: "6px 0" }}>{d}</div>
           ))}
         </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2 }}>
+          {Array.from({ length: startOffset }).map((_, i) => (
+            <div key={`empty-${i}`} style={{ minHeight: 80, background: C.surface, borderRadius: 6, opacity: 0.3 }} />
+          ))}
+          {Array.from({ length: daysInMonth }).map((_, i) => {
+            const dayNum = i + 1;
+            const dateStr = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+            const isToday = dateStr === todayStr;
+            const dayLogs = (logsByDate[dateStr] || []).filter(l => !filteredClientIds || filteredClientIds.has(l.userId));
+            const isHovered = hoveredDay === dateStr;
+            return (
+              <div key={dayNum}
+                onMouseEnter={() => setHoveredDay(dateStr)}
+                onMouseLeave={() => setHoveredDay(null)}
+                style={{
+                  minHeight: 80, background: isToday ? C.accent + "0D" : C.surface, borderRadius: 6, padding: "4px 6px",
+                  border: isToday ? `2px solid ${C.accent}` : `1px solid ${isHovered ? C.textDim : "transparent"}`,
+                  position: "relative", cursor: "default", transition: "border 0.15s"
+                }}>
+                <div style={{ fontSize: 12, fontFamily: F.display, color: isToday ? C.accent : C.textMuted, marginBottom: 4 }}>{dayNum}</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {dayLogs.slice(0, 3).map((log, li) => (
+                    <div key={li} onClick={() => onViewLog(log)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 4, cursor: "pointer",
+                        background: getClientColor(log.userId) + "1A", borderRadius: 4, padding: "2px 5px",
+                        borderLeft: `3px solid ${getClientColor(log.userId)}`
+                      }}>
+                      <span style={{ fontSize: 9, fontFamily: F.body, color: getClientColor(log.userId), fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {getClientInitial(log.userId)} {log.workoutName?.split(" ").slice(0, 2).join(" ") || "Workout"}
+                      </span>
+                    </div>
+                  ))}
+                  {dayLogs.length > 3 && (
+                    <div style={{ fontSize: 9, fontFamily: F.body, color: C.textDim, textAlign: "center" }}>+{dayLogs.length - 3} more</div>
+                  )}
+                </div>
+                {isHovered && dayLogs.length > 0 && (
+                  <div style={{
+                    position: "absolute", bottom: "100%", left: "50%", transform: "translateX(-50%)", zIndex: 20,
+                    background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10, minWidth: 180,
+                    boxShadow: "0 4px 20px rgba(0,0,0,0.5)", marginBottom: 4
+                  }}>
+                    <div style={{ fontSize: 11, fontFamily: F.display, color: C.accent, marginBottom: 6 }}>
+                      {new Date(dateStr + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                    </div>
+                    {dayLogs.map((log, li) => (
+                      <div key={li} style={{ fontSize: 11, fontFamily: F.body, color: C.text, marginBottom: 4, paddingLeft: 8, borderLeft: `2px solid ${getClientColor(log.userId)}` }}>
+                        <div style={{ fontWeight: 700 }}>{getClientName(log.userId)}</div>
+                        <div style={{ color: C.textMuted }}>{log.workoutName}{log.duration ? ` · ${Math.floor(log.duration / 60)}min` : ""}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {clients.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.border}` }}>
+            {clients.map(c => (
+              <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <div style={{ width: 10, height: 10, borderRadius: "50%", background: getClientColor(c.userId || c.id) }} />
+                <span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted }}>{c.name || c.email?.split("@")[0]}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ════════ CLIENT PROGRAMS + WEEKLY COMPLETION ════════ */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 28 }}>
+
+        {/* Program Status */}
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 20 }}>
+          <div style={{ fontSize: 16, fontFamily: F.display, letterSpacing: "0.08em", color: C.accentBlue, marginBottom: 14 }}>CLIENT PROGRAMS</div>
+          {clients.length === 0 ? (
+            <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, textAlign: "center", padding: 20 }}>No clients yet</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {clients.map(client => {
+                const info = getWeeksInfo(client);
+                const prog = getClientProgram(client);
+                return (
+                  <div key={client.id} style={{
+                    background: C.surface, borderRadius: 10, padding: "12px 14px",
+                    border: `1px solid ${info?.isLastWeek ? C.accent : C.border}`,
+                    position: "relative"
+                  }}>
+                    {info?.isLastWeek && (
+                      <div style={{
+                        position: "absolute", top: -6, right: -6,
+                        background: C.accent, color: "#000", fontSize: 10, fontFamily: F.display,
+                        borderRadius: 10, padding: "3px 8px", letterSpacing: "0.05em",
+                        boxShadow: "0 2px 8px rgba(232,255,0,0.3)"
+                      }}>⭐ PLAN NEXT</div>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <div style={{ fontSize: 14, fontFamily: F.display }}>{client.name || client.email?.split("@")[0]}</div>
+                        {prog ? (
+                          <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentBlue, marginTop: 2 }}>{prog.name}</div>
+                        ) : (
+                          <div style={{ fontSize: 11, fontFamily: F.body, color: C.textDim, marginTop: 2 }}>No program assigned</div>
+                        )}
+                      </div>
+                      {info && (
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: 20, fontFamily: F.display, color: info.isLastWeek ? C.accent : C.text }}>{info.weeksLeft}</div>
+                          <div style={{ fontSize: 9, fontFamily: F.body, color: C.textMuted, letterSpacing: "0.1em" }}>WEEKS LEFT</div>
+                        </div>
+                      )}
+                    </div>
+                    {info && info.totalWeeks > 0 && (
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, fontFamily: F.body, color: C.textDim, marginBottom: 3 }}>
+                          <span>Week {info.currentWeek}</span>
+                          <span>{info.totalWeeks} weeks total</span>
+                        </div>
+                        <div style={{ height: 4, background: C.border, borderRadius: 2, overflow: "hidden" }}>
+                          <div style={{
+                            height: "100%", borderRadius: 2, transition: "width 0.3s",
+                            width: `${(info.currentWeek / info.totalWeeks) * 100}%`,
+                            background: info.isLastWeek ? C.accent : C.accentGreen
+                          }} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Weekly Completion */}
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 20 }}>
+          <div style={{ fontSize: 16, fontFamily: F.display, letterSpacing: "0.08em", color: C.accentGreen, marginBottom: 4 }}>THIS WEEK</div>
+          <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, marginBottom: 14, letterSpacing: "0.1em" }}>
+            {weekStart.toLocaleDateString("en-US", { month: "short", day: "numeric" })} — {new Date(weekEnd.getTime() - 86400000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+          </div>
+          {clients.length === 0 ? (
+            <div style={{ fontSize: 12, fontFamily: F.body, color: C.textMuted, textAlign: "center", padding: 20 }}>No clients yet</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {clients.map(client => {
+                const comp = getWeeklyCompletion(client);
+                const clientId = client.userId || client.id;
+                const clientWeekLogs = weekLogs.filter(l => l.userId === clientId);
+                const allDone = comp.total > 0 && comp.completed >= comp.total;
+                return (
+                  <div key={client.id} style={{ background: C.surface, borderRadius: 10, padding: "12px 14px", border: `1px solid ${allDone ? C.accentGreen + "44" : C.border}` }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                      <div style={{ fontSize: 14, fontFamily: F.display }}>{client.name || client.email?.split("@")[0]}</div>
+                      <div style={{ fontSize: 13, fontFamily: F.display, color: allDone ? C.accentGreen : C.text }}>
+                        {comp.completed}{comp.total > 0 ? `/${comp.total}` : ""} {allDone ? "✓" : ""}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+                      {["M","T","W","T","F","S","S"].map((dayLabel, di) => {
+                        const dayDate = new Date(weekStart);
+                        dayDate.setDate(dayDate.getDate() + di);
+                        const dayStr = dayDate.toISOString().slice(0, 10);
+                        const hasLog = clientWeekLogs.some(l => {
+                          const d2 = l.completedAt?.toDate ? l.completedAt.toDate() : new Date(l.completedAt || 0);
+                          return d2.toISOString().slice(0, 10) === dayStr;
+                        });
+                        const isToday2 = dayStr === todayStr;
+                        return (
+                          <div key={di} style={{ flex: 1, textAlign: "center" }}>
+                            <div style={{ fontSize: 8, fontFamily: F.display, color: C.textDim, marginBottom: 3 }}>{dayLabel}</div>
+                            <div style={{
+                              width: "100%", height: 24, borderRadius: 4,
+                              background: hasLog ? C.accentGreen : (isToday2 ? C.accent + "1A" : C.border + "44"),
+                              border: isToday2 ? `1px solid ${C.accent}44` : "none",
+                              display: "flex", alignItems: "center", justifyContent: "center"
+                            }}>
+                              {hasLog && <span style={{ fontSize: 10, fontFamily: F.display, color: "#000" }}>✓</span>}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {clientWeekLogs.length > 0 && (
+                      <div style={{ fontSize: 10, fontFamily: F.body, color: C.textDim }}>
+                        {clientWeekLogs.map(l => l.workoutName).filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ════════ RECENT WORKOUTS ════════ */}
+      <div>
+        <div style={{ fontSize: 18, fontFamily: F.display, letterSpacing: "0.05em", marginBottom: 12 }}>RECENT WORKOUTS</div>
+        {(filterClientId ? workoutLogs.filter(l => l.userId === filterClientId) : workoutLogs).slice(0, 10).map((log, i) => (
+          <div key={log.id || i} onClick={() => onViewLog(log)}
+            style={{ ...S.card, cursor: "pointer", marginBottom: 8 }}
+            onMouseEnter={e => e.currentTarget.style.borderColor = C.borderLight}
+            onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <div style={{ fontSize: 15, fontFamily: F.display }}>{log.workoutName}</div>
+                <div style={{ fontSize: 11, fontFamily: F.body, color: C.accentBlue, marginTop: 1 }}>{getClientName(log.userId)}</div>
+                <div style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted, marginTop: 1 }}>
+                  {fmtDateTime(log.completedAt)}{log.duration ? ` · ${Math.floor(log.duration / 60)}min` : ""}
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {log.rating && <div style={{ fontFamily: F.display, fontSize: 18, color: C.accent }}>{log.rating}★</div>}
+                <div style={{ color: C.textDim, fontSize: 20 }}>›</div>
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -1233,7 +1529,7 @@ function TrainerTab({ clients, workoutLogs }) {
         log[key] = {
           sets: Array.from({ length: numSets }, (_, si) => ({
             weight: "",
-            reps: Array.isArray(ex.sets) && ex.sets[si]?.reps ? String(ex.sets[si].reps) : "",
+            reps: Array.isArray(ex.sets) && ex.sets[si]?.reps ? String(ex.sets[si].reps) : (ex.reps ? String(ex.reps) : ""),
             completed: false
           })),
         };
@@ -1522,20 +1818,25 @@ function TrainerTab({ clients, workoutLogs }) {
                           {ex.coachNotes}
                         </div>
                       )}
-                      {/* Prescribed */}
-                      <div style={{ fontSize: 13, fontFamily: F.body, color: C.textMuted, marginBottom: 10, letterSpacing: "0.05em" }}>
-                        PRESCRIBED: {Array.isArray(ex.sets) ? ex.sets.map((s, si) => {
-                          const parts = [`${s.reps || "?"}${s.weight ? " \u00d7 " + s.weight : ""}`];
-                          if (s.tempo) parts.push("Tempo: " + s.tempo);
-                          if (s.rpe) parts.push("RPE: " + s.rpe);
-                          if (s.rir) parts.push("RIR: " + s.rir);
-                          if (s.rest) parts.push("Rest: " + s.rest + "s");
-                          if (s.notes) parts.push(s.notes);
-                          return parts.join(" \u00b7 ");
-                        }).join(" | ") : `${ex.sets || 3} sets`}
-                        {ex.tempo && <span> · Tempo: {ex.tempo}</span>}
-                        {ex.rpe && <span> · RPE: {ex.rpe}</span>}
-                        {ex.rir && <span> · RIR: {ex.rir}</span>}
+                      {/* Prescribed — prominent reps display */}
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                        {Array.isArray(ex.sets) ? ex.sets.map((s, si) => (
+                          <div key={si} style={{ background: C.surface, borderRadius: 6, padding: "6px 10px", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ fontSize: 10, fontFamily: F.display, color: C.textDim }}>Set {si+1}</span>
+                            <span style={{ fontSize: 14, fontFamily: F.display, color: C.accent }}>{s.reps || ex.reps || "?"}</span>
+                            <span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted }}>reps</span>
+                            {s.weight && <><span style={{ fontSize: 10, color: C.textDim }}>×</span><span style={{ fontSize: 14, fontFamily: F.display, color: C.text }}>{s.weight}</span><span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted }}>lbs</span></>}
+                          </div>
+                        )) : (
+                          <div style={{ background: C.surface, borderRadius: 6, padding: "6px 10px", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ fontSize: 14, fontFamily: F.display, color: C.accent }}>{ex.sets || 3}</span>
+                            <span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted }}>sets</span>
+                            {ex.reps && <><span style={{ fontSize: 10, color: C.textDim }}>×</span><span style={{ fontSize: 14, fontFamily: F.display, color: C.accent }}>{ex.reps}</span><span style={{ fontSize: 10, fontFamily: F.body, color: C.textMuted }}>reps</span></>}
+                          </div>
+                        )}
+                        {ex.tempo && <div style={{ background: C.accentBlue + "1A", borderRadius: 6, padding: "6px 10px", border: `1px solid ${C.accentBlue}33`, fontSize: 11, fontFamily: F.body, color: C.accentBlue }}>Tempo: {ex.tempo}</div>}
+                        {ex.rpe && <div style={{ background: (C.accentOrange || "#FF8C00") + "1A", borderRadius: 6, padding: "6px 10px", border: `1px solid ${(C.accentOrange || "#FF8C00")}33`, fontSize: 11, fontFamily: F.body, color: C.accentOrange || "#FF8C00" }}>RPE: {ex.rpe}</div>}
+                        {ex.rir && <div style={{ background: C.textDim + "1A", borderRadius: 6, padding: "6px 10px", border: `1px solid ${C.textDim}33`, fontSize: 11, fontFamily: F.body, color: C.textMuted }}>RIR: {ex.rir}</div>}
                       </div>
                       {/* Set Grid */}
                       <div style={{ display: "grid", gridTemplateColumns: "36px 1fr 1fr 32px 44px", gap: "6px 8px", alignItems: "center", fontSize: 12, fontFamily: F.body, marginBottom: 10 }}>
@@ -1554,7 +1855,7 @@ function TrainerTab({ clients, workoutLogs }) {
                               type="number" inputMode="decimal"
                               style={{ ...S.input, padding: "8px 10px", fontSize: 14, fontFamily: F.display, background: C.surface, border: `1px solid ${s.completed ? C.accentGreen + "66" : C.border}` }} />
                             <input value={s.reps} onChange={e => updateSetField(key, si, "reps", e.target.value)}
-                              placeholder={Array.isArray(ex.sets) && ex.sets[si]?.reps || "reps"}
+                              placeholder={Array.isArray(ex.sets) && ex.sets[si]?.reps ? String(ex.sets[si].reps) : (ex.reps ? String(ex.reps) : "reps")}
                               type="number" inputMode="numeric"
                               style={{ ...S.input, padding: "8px 10px", fontSize: 14, fontFamily: F.display, background: C.surface, border: `1px solid ${s.completed ? C.accentGreen + "66" : C.border}` }} />
                             <div style={{ textAlign: "center" }}>
