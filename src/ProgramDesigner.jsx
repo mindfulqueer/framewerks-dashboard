@@ -381,9 +381,10 @@ function TrainingBlock({ block, blockIdx, onUpdate, onRemove, allExercises }) {
 
   // ── Quick add ──
   const handleQuickAdd = () => {
-    quickText.split("\n").filter(l => l.trim()).forEach(line => {
-      addEx(parseQuickLine(line));
-    });
+    const newExercises = quickText.split("\n").filter(l => l.trim()).map(line => mkEx(parseQuickLine(line)));
+    if (newExercises.length > 0) {
+      onUpdate("exercises", [...block.exercises, ...newExercises]);
+    }
     setQuickText("");
   };
 

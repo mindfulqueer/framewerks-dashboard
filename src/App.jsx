@@ -1852,7 +1852,7 @@ function TrainerTab({ clients, workoutLogs }) {
                             <div style={{ fontSize: 14, fontFamily: F.display, color: s.completed ? C.accentGreen : C.textMuted }}>{si + 1}</div>
                             <input value={s.weight} onChange={e => updateSetField(key, si, "weight", e.target.value)}
                               placeholder={ghostWeight ? String(ghostWeight) : (Array.isArray(ex.sets) && ex.sets[si]?.weight || "lbs")}
-                              type="number" inputMode="decimal"
+                              type="text" inputMode="text"
                               style={{ ...S.input, padding: "8px 10px", fontSize: 14, fontFamily: F.display, background: C.surface, border: `1px solid ${s.completed ? C.accentGreen + "66" : C.border}` }} />
                             <input value={s.reps} onChange={e => updateSetField(key, si, "reps", e.target.value)}
                               placeholder={Array.isArray(ex.sets) && ex.sets[si]?.reps ? String(ex.sets[si].reps) : (ex.reps ? String(ex.reps) : "reps")}
