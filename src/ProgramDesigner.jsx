@@ -1,6 +1,6 @@
 // ProgramDesigner.jsx — save as src/ProgramDesigner.jsx
 import { useState, useEffect, useRef, useCallback } from "react";
-import { getFirestore, collection, addDoc, updateDoc, doc, serverTimestamp, getDoc, setDoc, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, updateDoc, doc, serverTimestamp, getDoc, setDoc, getDocs, query, orderBy, where } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 
@@ -461,7 +461,8 @@ function TrainingBlock({ block, blockIdx, onUpdate, onRemove, allExercises }) {
 }
 
 // ─── Day Editor ───────────────────────────────────────────────────────────────
-function DayEditor({ day, dayIdx, onUpdate, onRemove, allExercises }) {
+function DayEditor({ day, dayIdx, onUpdate, onRemove, allExercises, warmupTemplates, convertWarmupTemplate }) {
+  const [showWarmupPicker, setShowWarmupPicker] = useState(false);
   const updW  = (id,f,v) => onUpdate("warmup", day.warmup.map(e => e.id===id?{...e,[f]:v}:e));
   const rmW   = (id) => onUpdate("warmup", day.warmup.filter(e=>e.id!==id));
   const addW  = () => onUpdate("warmup", [...day.warmup, mkSEx()]);
@@ -582,7 +583,32 @@ function DayEditor({ day, dayIdx, onUpdate, onRemove, allExercises }) {
             <button onClick={()=>rmW(ex.id)} style={{background:"transparent",border:"none",color:C.accentRed,cursor:"pointer",fontSize:18,padding:"4px 8px",flexShrink:0}}>✕</button>
           </div>
         ))}
-        <button onClick={addW} style={{...S.btn("ghost"),fontSize:12,padding:"6px 14px"}}>+ ADD WARM UP</button>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+          <button onClick={addW} style={{...S.btn("ghost"),fontSize:12,padding:"6px 14px"}}>+ ADD EXERCISE</button>
+          <div style={{position:"relative"}}>
+            <button onClick={()=>setShowWarmupPicker(!showWarmupPicker)}
+              style={{...S.btn("ghost"),fontSize:12,padding:"6px 14px",color:C.accentOrange,borderColor:C.accentOrange+"44"}}>
+              📋 IMPORT WARM-UP
+            </button>
+            {showWarmupPicker && (
+              <div style={{position:"absolute",top:"100%",left:0,marginTop:4,background:C.card,border:`1px solid ${C.border}`,borderRadius:10,padding:8,zIndex:50,minWidth:260,maxHeight:300,overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.5)"}}>
+                <div style={{fontSize:10,fontFamily:F.body,color:C.textMuted,fontWeight:700,letterSpacing:"0.15em",padding:"4px 8px",marginBottom:4}}>SELECT WARMUP TEMPLATE</div>
+                {warmupTemplates.length === 0 && <div style={{fontSize:12,fontFamily:F.body,color:C.textDim,padding:"8px"}}>No templates saved yet</div>}
+                {warmupTemplates.map(t => (
+                  <button key={t.id} onClick={() => {
+                    onUpdate("warmup", convertWarmupTemplate(t));
+                    setShowWarmupPicker(false);
+                  }} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",background:"transparent",border:"none",color:C.text,cursor:"pointer",fontSize:13,fontFamily:F.body,borderRadius:6,transition:"background 0.1s"}}
+                    onMouseEnter={e=>e.target.style.background=C.surface}
+                    onMouseLeave={e=>e.target.style.background="transparent"}>
+                    <div style={{fontWeight:600}}>{t.name}</div>
+                    <div style={{fontSize:11,color:C.textMuted,marginTop:2}}>{(t.exercises||[]).length} exercises</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Training Blocks */}
@@ -637,6 +663,37 @@ function DayEditor({ day, dayIdx, onUpdate, onRemove, allExercises }) {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 // ─── Exercise autocomplete hook ───────────────────────────────────────────────
+
+// ─── Load warmup templates from Firestore ────────────────────────────────────
+function useWarmupTemplates() {
+  const [templates, setTemplates] = useState([]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const snap = await getDocs(collection(db, "warmupTemplates"));
+        const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        setTemplates(list);
+      } catch (e) { console.error("Failed to load warmup templates:", e); }
+    })();
+  }, []);
+  return templates;
+}
+
+// ─── Load all programs from Firestore ────────────────────────────────────────
+function usePrograms() {
+  const [programs, setPrograms] = useState([]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const snap = await getDocs(collection(db, "programs"));
+        const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        setPrograms(list);
+      } catch (e) { console.error("Failed to load programs:", e); }
+    })();
+  }, []);
+  return programs;
+}
+
 function useExerciseNames() {
   const [names, setNames] = useState([]);
   useEffect(() => {
@@ -713,19 +770,73 @@ function ExerciseInput({ value, onChange, placeholder, style: inputStyle, allExe
 
 export default function ProgramDesigner({ clients, onBack }) {
   const allExercises = useExerciseNames();
+  const warmupTemplates = useWarmupTemplates();
+  const allPrograms = usePrograms();
   const [programName,   setProgramName]   = useState("");
   const [programWeeks,  setProgramWeeks]  = useState(8);
   const [assignedClient,setAssignedClient]= useState("");
   const [days,          setDays]          = useState([mkDay(0)]);
   const [saving,        setSaving]        = useState(false);
   const [saved,         setSaved]         = useState(false);
+  const [showLastProgram, setShowLastProgram] = useState(false);
 
-  const addDay    = () => setDays(p => [...p, mkDay(p.length)]);
+  // Convert warmup template exercises to day warmup format
+  const convertWarmupTemplate = (template) => {
+    if (!template || !template.exercises) return [];
+    return template.exercises.map(ex => ({
+      id: mkId(),
+      name: [ex.label, ex.corrective, ex.movementPrep].filter(Boolean).join(" — "),
+      duration: "",
+    }));
+  };
+
+  // Find the standard warmup template
+  const standardWarmup = warmupTemplates.find(t => t.name && t.name.toUpperCase().includes("STANDARD WARM UP"));
+
+  // Auto-default new days to Standard Warm Up
+  useEffect(() => {
+    if (standardWarmup && days.length > 0) {
+      setDays(prev => prev.map(day => {
+        if (day.warmup.length === 0 && !day._warmupApplied) {
+          return { ...day, warmup: convertWarmupTemplate(standardWarmup), _warmupApplied: true };
+        }
+        return day;
+      }));
+    }
+  }, [standardWarmup, days.length]);
+
+  // Get last assigned program for a client
+  const getLastProgram = (clientId) => {
+    if (!clientId) return null;
+    const clientPrograms = allPrograms
+      .filter(p => p.assignedClientId === clientId)
+      .sort((a, b) => {
+        const aT = a.createdAt?.seconds || 0;
+        const bT = b.createdAt?.seconds || 0;
+        return bT - aT;
+      });
+    return clientPrograms[0] || null;
+  };
+
+  const lastProgram = getLastProgram(assignedClient);
+
+  const addDay    = () => {
+    const newDay = mkDay(days.length);
+    if (standardWarmup) {
+      newDay.warmup = convertWarmupTemplate(standardWarmup);
+      newDay._warmupApplied = true;
+    }
+    setDays(p => [...p, newDay]);
+  };
   const removeDay = (id) => setDays(p => p.filter(d => d.id !== id));
   const updateDay = (id, field, value) => setDays(p => p.map(d => d.id === id ? { ...d, [field]: value } : d));
 
   const setDayCount = (n) => setDays(prev => {
-    if (n > prev.length) return [...prev, ...Array(n - prev.length).fill(0).map((_, i) => mkDay(prev.length + i))];
+    if (n > prev.length) return [...prev, ...Array(n - prev.length).fill(0).map((_, i) => {
+      const nd = mkDay(prev.length + i);
+      if (standardWarmup) { nd.warmup = convertWarmupTemplate(standardWarmup); nd._warmupApplied = true; }
+      return nd;
+    })];
     return prev.slice(0, n);
   });
 
@@ -733,10 +844,11 @@ export default function ProgramDesigner({ clients, onBack }) {
     if (!programName) return;
     setSaving(true);
     try {
+      const cleanDays = days.map(d => { const {_warmupApplied, ...rest} = d; return rest; });
       const ref = await addDoc(collection(db, "programs"), {
         name: programName, weeks: programWeeks,
         assignedClientId: assignedClient || null,
-        days, createdAt: serverTimestamp(), createdBy: auth.currentUser?.uid,
+        days: cleanDays, createdAt: serverTimestamp(), createdBy: auth.currentUser?.uid,
       });
       if (assignedClient) {
         await updateDoc(doc(db, "clients", assignedClient), { assignedProgramId: ref.id, assignedProgramName: programName });
@@ -785,11 +897,17 @@ export default function ProgramDesigner({ clients, onBack }) {
           </div>
           <div>
             <label style={S.label}>ASSIGN TO CLIENT</label>
-            <select value={assignedClient} onChange={e=>setAssignedClient(e.target.value)}
+            <select value={assignedClient} onChange={e=>{setAssignedClient(e.target.value);setShowLastProgram(false);}}
               style={{...S.input,fontFamily:F.body}}>
               <option value="">— No assignment —</option>
               {clients.map(c=><option key={c.id} value={c.id}>{c.name||c.email}</option>)}
             </select>
+            {assignedClient && lastProgram && (
+              <button onClick={()=>setShowLastProgram(!showLastProgram)}
+                style={{...S.btn("ghost"),fontSize:11,padding:"5px 10px",marginTop:6,color:C.accentBlue,borderColor:C.accentBlue+"44",width:"100%"}}>
+                {showLastProgram ? "✕ HIDE" : "👁 VIEW"} LAST PROGRAM
+              </button>
+            )}
           </div>
         </div>
         <div style={{borderTop:`1px solid ${C.border}`,paddingTop:16}}>
@@ -808,12 +926,81 @@ export default function ProgramDesigner({ clients, onBack }) {
         </div>
       </div>
 
+      {/* Last Program Reference Panel */}
+      {showLastProgram && lastProgram && (
+        <div style={{background:C.card,border:`1px solid ${C.accentBlue}33`,borderRadius:10,padding:"20px",marginBottom:24}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+            <div>
+              <div style={{fontSize:10,fontFamily:F.body,color:C.accentBlue,fontWeight:700,letterSpacing:"0.15em",marginBottom:4}}>LAST ASSIGNED PROGRAM</div>
+              <div style={{fontSize:22,letterSpacing:"0.05em"}}>{lastProgram.name || "Untitled"}</div>
+            </div>
+            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              <span style={{...S.pill(C.accentBlue)}}>{lastProgram.weeks || "?"} WEEKS</span>
+              <span style={{...S.pill(C.textMuted)}}>{(lastProgram.days||[]).length} DAYS</span>
+              <button onClick={()=>setShowLastProgram(false)} style={{background:"transparent",border:"none",color:C.textMuted,cursor:"pointer",fontSize:18,padding:"4px 8px"}}>✕</button>
+            </div>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            {(lastProgram.days||[]).map((day,di) => (
+              <div key={di} style={{background:C.surface,borderRadius:8,padding:"14px 16px",border:`1px solid ${C.border}`}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
+                  <span style={{fontSize:20,fontFamily:F.display,color:C.accent,lineHeight:1}}>D{di+1}</span>
+                  <span style={{fontSize:14,fontFamily:F.display,letterSpacing:"0.05em"}}>{day.name || `Day ${di+1}`}</span>
+                  {day.type === "cardio" && <span style={{...S.pill(C.accentGreen),fontSize:9}}>CARDIO</span>}
+                </div>
+                {day.type === "cardio" ? (
+                  <div style={{fontSize:12,fontFamily:F.body,color:C.textMuted}}>
+                    {day.cardio?.modality && <span>{day.cardio.modality}</span>}
+                    {day.cardio?.mode && <span> · {day.cardio.mode}</span>}
+                    {day.cardio?.time && <span> · {day.cardio.time}</span>}
+                  </div>
+                ) : (
+                  <>
+                    {(day.warmup||[]).length > 0 && (
+                      <div style={{marginBottom:8}}>
+                        <div style={{fontSize:10,fontFamily:F.body,color:C.accentOrange,fontWeight:700,letterSpacing:"0.1em",marginBottom:4}}>WARM UP</div>
+                        {day.warmup.map((w,wi) => (
+                          <div key={wi} style={{fontSize:12,fontFamily:F.body,color:C.textMuted,paddingLeft:8,marginBottom:2}}>• {w.name || "—"}</div>
+                        ))}
+                      </div>
+                    )}
+                    {(day.blocks||[]).map((blk,bi) => (
+                      <div key={bi} style={{marginBottom:8}}>
+                        <div style={{fontSize:10,fontFamily:F.body,color:BLOCK_COLORS[blk.type]||C.accent,fontWeight:700,letterSpacing:"0.1em",marginBottom:4}}>
+                          {blk.name || `Block ${String.fromCharCode(65+bi)}`} · {(blk.type||"straight").toUpperCase()}
+                        </div>
+                        {(blk.exercises||[]).map((ex,ei) => (
+                          <div key={ei} style={{fontSize:12,fontFamily:F.body,color:C.text,paddingLeft:8,marginBottom:2,display:"flex",gap:8}}>
+                            <span>{ex.name || "—"}</span>
+                            <span style={{color:C.textMuted}}>{ex.sets||""}×{ex.reps||""}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {day.cooldown?.exercises?.length > 0 && (
+                      <div>
+                        <div style={{fontSize:10,fontFamily:F.body,color:C.accentBlue,fontWeight:700,letterSpacing:"0.1em",marginBottom:4}}>COOLDOWN</div>
+                        {day.cooldown.exercises.map((c,ci) => (
+                          <div key={ci} style={{fontSize:12,fontFamily:F.body,color:C.textMuted,paddingLeft:8,marginBottom:2}}>• {c.name || "—"}</div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Days */}
       {days.map((day,dayIdx)=>(
         <DayEditor key={day.id} day={day} dayIdx={dayIdx}
           onUpdate={(field,value)=>updateDay(day.id,field,value)}
           onRemove={()=>removeDay(day.id)}
           allExercises={allExercises}
+          warmupTemplates={warmupTemplates}
+          convertWarmupTemplate={convertWarmupTemplate}
         />
       ))}
 
