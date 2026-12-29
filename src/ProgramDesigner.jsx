@@ -223,7 +223,7 @@ function CuePanel({ exerciseName, onClose }) {
 }
 
 // ─── Exercise Row (with drag + cues) ─────────────────────────────────────────
-function ExerciseRow({ ex, label, blockType, onUpdate, onRemove, onToggleGroup, isGrouped, groupColor, onDragStart, onDragOver, onDrop, isDragging }) {
+function ExerciseRow({ ex, label, blockType, onUpdate, onRemove, onToggleGroup, isGrouped, groupColor, onDragStart, onDragOver, onDrop, isDragging, allExercises }) {
   const accent = BLOCK_COLORS[blockType] || C.accent;
   const [showCues, setShowCues] = useState(false);
   const dragRef = useRef(null);
@@ -433,6 +433,7 @@ function TrainingBlock({ block, blockIdx, onUpdate, onRemove, allExercises }) {
                   onDragOver={handleDragOver}
                   onDrop={handleDrop}
                   isDragging={dragSrc === ex.id || dragOver === ex.id}
+                  allExercises={allExercises}
                 />
               ))}
             </tbody>
