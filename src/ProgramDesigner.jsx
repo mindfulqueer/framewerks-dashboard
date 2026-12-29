@@ -793,17 +793,19 @@ export default function ProgramDesigner({ clients, onBack }) {
   // Find the standard warmup template
   const standardWarmup = warmupTemplates.find(t => t.name && t.name.toUpperCase().includes("STANDARD WARM UP"));
 
-  // Auto-default new days to Standard Warm Up
+  // Auto-default: apply standard warmup to initial day once templates load
+  const appliedRef = useRef(false);
   useEffect(() => {
-    if (standardWarmup && days.length > 0) {
+    if (standardWarmup && !appliedRef.current) {
+      appliedRef.current = true;
       setDays(prev => prev.map(day => {
-        if (day.warmup.length === 0 && !day._warmupApplied) {
-          return { ...day, warmup: convertWarmupTemplate(standardWarmup), _warmupApplied: true };
+        if (day.warmup.length === 0) {
+          return { ...day, warmup: convertWarmupTemplate(standardWarmup) };
         }
         return day;
       }));
     }
-  }, [standardWarmup, days.length]);
+  }, [standardWarmup]);
 
   // Get last assigned program for a client
   const getLastProgram = (clientId) => {
@@ -824,7 +826,6 @@ export default function ProgramDesigner({ clients, onBack }) {
     const newDay = mkDay(days.length);
     if (standardWarmup) {
       newDay.warmup = convertWarmupTemplate(standardWarmup);
-      newDay._warmupApplied = true;
     }
     setDays(p => [...p, newDay]);
   };
@@ -834,7 +835,7 @@ export default function ProgramDesigner({ clients, onBack }) {
   const setDayCount = (n) => setDays(prev => {
     if (n > prev.length) return [...prev, ...Array(n - prev.length).fill(0).map((_, i) => {
       const nd = mkDay(prev.length + i);
-      if (standardWarmup) { nd.warmup = convertWarmupTemplate(standardWarmup); nd._warmupApplied = true; }
+      if (standardWarmup) { nd.warmup = convertWarmupTemplate(standardWarmup); }
       return nd;
     })];
     return prev.slice(0, n);
@@ -844,11 +845,10 @@ export default function ProgramDesigner({ clients, onBack }) {
     if (!programName) return;
     setSaving(true);
     try {
-      const cleanDays = days.map(d => { const {_warmupApplied, ...rest} = d; return rest; });
       const ref = await addDoc(collection(db, "programs"), {
         name: programName, weeks: programWeeks,
         assignedClientId: assignedClient || null,
-        days: cleanDays, createdAt: serverTimestamp(), createdBy: auth.currentUser?.uid,
+        days, createdAt: serverTimestamp(), createdBy: auth.currentUser?.uid,
       });
       if (assignedClient) {
         await updateDoc(doc(db, "clients", assignedClient), { assignedProgramId: ref.id, assignedProgramName: programName });
